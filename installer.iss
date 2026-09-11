@@ -68,9 +68,42 @@ Name: "{commondesktop}\{#MyAppDisplayName}"; Filename: "{app}\{#MyAppExeName}"; 
 ; Optional: launch app setelah install
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppDisplayName}}"; Flags: nowait postinstall skipifsilent runascurrentuser
 
+[UninstallDelete]
+; Hapus parent folder kosong setelah [UninstallRun] selesai.
+; Files di dalam folder parent harus sudah dihapus duluan via [UninstallRun].
+Type: dirifempty; Name: "{localappdata}\VPSMonitoringDesktop"
+Type: dirifempty; Name: "{localappdata}\User Name\com.companyname.vpsmonitordesktopapp"
+
 [UninstallRun]
-; Bersihkan log file di AppData saat uninstall (optional)
-; Filename: "{cmd}"; Parameters: "/C del /q ""{localappdata}\Packages\VPS Monitor Desktop App\LocalState\update_logs.json"""; Flags: runhidden
+; ===================================================
+; Bersihkan SEMUA setting & folder yang dibuat app saat runtime
+; (bukan dari installer — installer cuma copy file ke {app}).
+; Tanpa section ini, uninstall cuma hapus {app}, semua runtime
+; data tertinggal di %LOCALAPPDATA% (~31 MB WebView2 cache, log, dll).
+; RunOnceId mencegah double-execution kalau uninstall di-re-run.
+; ===================================================
+
+; 1. WebView2 User Data Folder (~31 MB, 321 files, runtime-created)
+;    Di-set di MauiProgram.cs via env var WEBVIEW2_USER_DATA_FOLDER
+Filename: "{cmd}"; Parameters: "/C rmdir /s /q ""{localappdata}\VPSMonitoringDesktop\WebView2Data"" 2>nul"; Flags: runhidden; RunOnceId: "CleanupWebView2UDF"
+
+; 2. Parent folder kalau masih ada setelah rmdir di atas
+Filename: "{cmd}"; Parameters: "/C rmdir ""{localappdata}\VPSMonitoringDesktop"" 2>nul"; Flags: runhidden; RunOnceId: "CleanupWebView2Parent"
+
+; 3. MAUI AppData directory — update_logs.json, SecureStorage cache, dll
+;    Default path untuk unpackaged Win32 MAUI:
+;    %LOCALAPPDATA%\<Company>\<ApplicationId>
+;    Dari csproj: <Company>User Name</Company> (default), <ApplicationId>com.companyname.vpsmonitordesktopapp
+;    Kalau ganti di csproj, update path ini juga.
+Filename: "{cmd}"; Parameters: "/C rmdir /s /q ""{localappdata}\User Name\com.companyname.vpsmonitordesktopapp"" 2>nul"; Flags: runhidden; RunOnceId: "CleanupMauiAppData"
+
+; 4. (Best-effort) Hapus SSH credentials dari Windows Credential Manager
+;    MAUI SecureStorage on Windows untuk unpackaged Win32 biasanya file-based
+;    di AppData (jadi sudah kena step 3). Tapi kalau pakai PasswordVault
+;    (UWP-style), hapus via PowerShell:
+;    NOTE: command ini di-skip (gak ada 2>nul suppression) karena kalau
+;    PasswordVault belum di-init di user context, dia bisa error. Aman di-skip.
+; Filename: "powershell"; Parameters: "-NoProfile -Command ""$v = New-Object Windows.Security.Credentials.PasswordVault; $v.RetrieveAll() | Where-Object { $_.Resource -like '*VPS*' -or $_.Resource -like '*Monitor*' } | ForEach-Object { try { $v.Remove($_) } catch {} }"""; Flags: runhidden; RunOnceId: "CleanupVault"
 
 [Code]
 // Pre-installation check: pastikan .NET 10 runtime installed
