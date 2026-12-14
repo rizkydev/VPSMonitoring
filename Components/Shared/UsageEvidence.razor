@@ -1,0 +1,182 @@
+@*
+    Jejak pemakaian: bukti aktivitas service (journal + baseline lokal) dan bukti
+    eksekusi binary package (process accounting). Read-only, on-demand.
+*@
+@implements IDisposable
+@inject IUsageState UsageState
+@inject ISnapshotCheckState SnapshotState
+
+<section class="sx-card mb-3">
+    <div class="sx-card-head">
+        <h2 class="sx-card-title">
+            <span class="glyph"><SxIcon Name="clock" Size="14" /></span>
+            Jejak Pemakaian
+        </h2>
+        <div class="d-flex align-items-center gap-2">
+            @if (Report?.ScannedAt is { } scannedAt)
+            {
+                <span class="sx-pill">@Ago(scannedAt)</span>
+            }
+            <button class="btn btn-outline-secondary btn-sm"
+                    @onclick="ScanAsync"
+                    disabled="@(UsageState.IsScanning || Units().Count == 0)">
+                @if (UsageState.IsScanning)
+                {
+                    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                }
+                else
+                {
+                    <SxIcon Name="refresh" Size="14" />
+                }
+                <span>@(Report is null ? "Pindai pemakaian" : "Pindai ulang")</span>
+            </button>
+        </div>
+    </div>
+
+    <div class="sx-card-body">
+        @if (Units().Count == 0)
+        {
+            <div class="sx-empty">
+                <SxIcon Name="clock" Size="22" />
+                <span>Jalankan <strong>Cek Sekarang</strong> dulu agar daftar service diketahui.</span>
+            </div>
+        }
+        else if (Report is null)
+        {
+            <div class="sx-empty">
+                <SxIcon Name="clock" Size="22" />
+                <span>Belum ada data pemakaian.</span>
+                <span>Pemindaian membaca journal service dan process accounting di server — tidak mengubah apa pun.</span>
+            </div>
+        }
+        else if (Report.ErrorMessage is not null)
+        {
+            <div class="alert alert-danger small mb-0">@Report.ErrorMessage</div>
+        }
+        else
+        {
+            <div class="usage-grid">
+                <div class="usage-col">
+                    <div class="sx-section-title">Service · aktivitas terakhir</div>
+                    <div class="usage-list">
+                        @foreach (var service in Report.Services)
+                        {
+                            <div class="usage-row">
+                                <span class="usage-name sx-mono sx-truncate" title="@service.Name">@service.Name</span>
+                                <span class="usage-meta">
+                                    @(service.LastActivityUtc?.ToLocalTime().ToString("dd MMM HH:mm") ?? "—")
+                                    @if (service.Source == "lokal")
+                                    {
+                                        <span class="usage-source">lokal</span>
+                                    }
+                                </span>
+                                <span class="sx-pill sx-pill--xs @ServicePillClass(service)">@ServiceBadge(service)</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="usage-col">
+                    <div class="sx-section-title">Package · bukti eksekusi</div>
+
+                    @if (!Report.AccountingAvailable)
+                    {
+                        <div class="usage-hint">
+                            <SxIcon Name="info" Size="14" />
+                            <div>
+                                <strong>Process accounting belum aktif.</strong>
+                                Tanpa <code>acct</code>/<code>psacct</code>, server tidak mencatat binary mana
+                                yang pernah dijalankan. Pasang di server bila ingin bukti ini:
+                                <code>apt install acct</code>.
+                            </div>
+                        </div>
+                    }
+                    else if (Report.Packages.Count == 0)
+                    {
+                        <div class="usage-hint">
+                            <SxIcon Name="info" Size="14" />
+                            <div>Tidak ada package manual dengan binary yang bisa diperiksa.</div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="usage-list">
+                            @foreach (var package in Report.Packages)
+                            {
+                                <div class="usage-row @(package.HasExecutionRecord ? null : "is-unused")">
+                                    <span class="usage-name sx-truncate" title="@package.Package">@package.Package</span>
+                                    <span class="usage-meta sx-mono" title="@string.Join(", ", package.Binaries)">
+                                        @SizeLabel(package.InstalledSizeKb) · @string.Join(", ", package.Binaries)
+                                    </span>
+                                    <span class="sx-pill sx-pill--xs @(package.HasExecutionRecord ? "sx-pill--ok" : "sx-pill--warn")">
+                                        @(package.HasExecutionRecord ? "tercatat" : "tidak tercatat")
+                                    </span>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <p class="usage-note">
+                Ini <strong>bukti pemakaian</strong>, bukan vonis: package bisa dipakai lewat library
+                (tanpa binary), dan service tanpa log tetap bisa melayani request. Jendela bukti
+                mengikuti riwayat journal server + baseline lokal aplikasi.
+            </p>
+        }
+    </div>
+</section>
+
+@code {
+    private const int IdleThresholdDays = 15;
+
+    [Parameter, EditorRequired] public SshConnectionConfig Config { get; set; } = null!;
+
+    private UsageReport? Report => UsageState.Report;
+
+    protected override void OnInitialized()
+    {
+        UsageState.StateChanged += OnStateChanged;
+    }
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private IReadOnlyList<string> Units() =>
+        SnapshotState.Current?.Services.Select(s => s.Name).ToList() ?? new List<string>();
+
+    private async Task ScanAsync()
+    {
+        if (Config is null) return;
+        await UsageState.ScanAsync(Config, Units());
+    }
+
+    private static string ServicePillClass(ServiceUsage service)
+    {
+        if (service.LastActivityUtc is null) return "";
+        return service.IsIdleOver(IdleThresholdDays) ? "sx-pill--warn" : "sx-pill--ok";
+    }
+
+    private static string ServiceBadge(ServiceUsage service)
+    {
+        if (service.IdleDays is not { } days) return "tidak diketahui";
+        if (days >= IdleThresholdDays) return $"idle {days} hari";
+        return days == 0 ? "aktif hari ini" : $"aktif {days} hari lalu";
+    }
+
+    private static string SizeLabel(int sizeKb) =>
+        sizeKb >= 1024 ? $"{sizeKb / 1024.0:0.#} MB" : $"{sizeKb} KB";
+
+    private static string Ago(DateTime utc)
+    {
+        var delta = DateTime.UtcNow - utc;
+        if (delta.TotalSeconds < 60) return "baru saja";
+        if (delta.TotalMinutes < 60) return $"{(int)delta.TotalMinutes} menit lalu";
+        if (delta.TotalHours < 24) return $"{(int)delta.TotalHours} jam lalu";
+        return $"{(int)delta.TotalDays} hari lalu";
+    }
+
+    public void Dispose()
+    {
+        UsageState.StateChanged -= OnStateChanged;
+    }
+}

@@ -50,4 +50,32 @@ public interface IUpdateService
         SshConnectionConfig config,
         IProgress<string>? progress = null,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Pratinjau pembersihan (dry run, tidak mengubah apa pun): ukuran cache apt,
+    /// package yang bisa di-autoremove, dan kernel lama yang masih terpasang.
+    /// </summary>
+    Task<CleanupPreview> GetCleanupPreviewAsync(SshConnectionConfig config, CancellationToken ct = default);
+
+    /// <summary>Jalankan <c>apt-get autoremove --purge -y</c> (hapus package yatim).</summary>
+    Task<UpdateResult> RunAutoremoveAsync(
+        SshConnectionConfig config,
+        IProgress<string>? progress = null,
+        CancellationToken ct = default);
+
+    /// <summary>Tahan atau lepaskan package dari update (<c>apt-mark hold</c> / <c>unhold</c>).</summary>
+    Task<bool> SetHoldAsync(SshConnectionConfig config, string packageName, bool hold, CancellationToken ct = default);
+
+    /// <summary>Restart service yang masih memakai library lama (<c>systemctl restart</c>).</summary>
+    Task<UpdateResult> RestartServicesAsync(
+        SshConnectionConfig config,
+        IReadOnlyList<string> units,
+        IProgress<string>? progress = null,
+        CancellationToken ct = default);
+
+    /// <summary>Baca riwayat apt dari server (<c>/var/log/apt/history.log</c>).</summary>
+    Task<IReadOnlyList<AptHistoryEntry>> GetAptHistoryAsync(
+        SshConnectionConfig config,
+        int maxEntries = 40,
+        CancellationToken ct = default);
 }

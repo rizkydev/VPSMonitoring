@@ -21,7 +21,6 @@ public sealed class SnapshotCheckState : ISnapshotCheckState, IDisposable
     }
 
     public SystemSnapshot? Current { get; private set; }
-    public DateTime? LastCheckedAt { get; private set; }
     public string? LastError { get; private set; }
     public bool IsChecking => _isChecking;
     public event Action? StateChanged;
@@ -50,7 +49,6 @@ public sealed class SnapshotCheckState : ISnapshotCheckState, IDisposable
         {
             var snapshot = await _monitor.GetSnapshotAsync(config, token);
             Current = snapshot;
-            LastCheckedAt = DateTime.UtcNow;
             if (!snapshot.IsOnline || snapshot.ErrorMessage is not null)
             {
                 LastError = snapshot.ErrorMessage ?? "Server tidak merespons.";

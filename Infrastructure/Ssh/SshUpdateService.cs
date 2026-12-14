@@ -12,7 +12,7 @@ namespace VPS_Monitor_Desktop_App.Infrastructure.Ssh;
 /// Implementasi <see cref="IUpdateService"/> pakai SSH.NET. Hanya untuk keluarga Debian/Ubuntu
 /// (pakai apt). Untuk RHEL/CentOS perlu yum/dnf — belum di-support di iterasi ini.
 /// </summary>
-public sealed class SshUpdateService : IUpdateService
+public sealed partial class SshUpdateService : IUpdateService
 {
     private const int CommandTimeoutMinutes = 10;
 
@@ -55,6 +55,23 @@ public sealed class SshUpdateService : IUpdateService
                 return cmd.Execute() + cmd.Result;
             }, ct);
 
+            // 3b) Package yang ditahan (apt-mark hold)
+            var heldOutput = await Task.Run(() =>
+            {
+                using var cmd = client.CreateCommand("apt-mark showhold 2>/dev/null");
+                cmd.CommandTimeout = TimeSpan.FromSeconds(15);
+                return cmd.Execute() + cmd.Result;
+            }, ct);
+
+            // 3c) Service yang masih memakai library lama (butuh package needrestart)
+            var restartOutput = await Task.Run(() =>
+            {
+                using var cmd = client.CreateCommand(
+                    "if command -v needrestart >/dev/null 2>&1; then needrestart -b 2>/dev/null; fi");
+                cmd.CommandTimeout = TimeSpan.FromSeconds(60);
+                return cmd.Execute() + cmd.Result;
+            }, ct);
+
             // 4) Security packages (heuristic: package dengan prefix -security atau ada di security repo)
             //    apt-get changelog atau apt-check bisa kasih info lebih akurat, tapi sederhana pakai parse repository.
             var packages = ParseUpgradableList(listOutput);
@@ -71,6 +88,8 @@ public sealed class SshUpdateService : IUpdateService
                 RebootRequired = needsReboot,
                 RebootRequiredPackages = rebootPkgs,
                 Packages = packages,
+                HeldPackages = ParsePlainLines(heldOutput),
+                PendingRestarts = ParseNeedrestartServices(restartOutput),
             };
         }
         catch (OperationCanceledException)
@@ -241,7 +260,6 @@ public sealed class SshUpdateService : IUpdateService
                 Success = exitStatus == 0,
                 RebootRequired = needsReboot,
                 PackagesUpgraded = packagesUpgraded,
-                Log = log.ToString(),
             };
         }
         catch (OperationCanceledException)
@@ -251,7 +269,6 @@ public sealed class SshUpdateService : IUpdateService
             {
                 Success = false,
                 ErrorMessage = "Update dibatalkan.",
-                Log = log.ToString(),
             };
         }
         catch (Exception ex)
@@ -261,7 +278,6 @@ public sealed class SshUpdateService : IUpdateService
             {
                 Success = false,
                 ErrorMessage = $"Gagal update: {ex.Message}",
-                Log = log.ToString(),
             };
         }
     }

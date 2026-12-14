@@ -4,19 +4,20 @@
 
 @if (_services.Count == 0)
 {
-    <div class="empty-state text-center text-secondary py-3">
-        <p class="mb-0 small">Tidak ada service yang dipantau terdeteksi.</p>
+    <div class="sx-empty">
+        <SxIcon Name="settings" Size="20" />
+        <span>Tidak ada service yang dipantau terdeteksi.</span>
     </div>
 }
 else
 {
-    <div class="service-grid">
+    <div class="svc-grid">
         @foreach (var svc in _services)
         {
-            <div class="service-pill service-@svc.State">
-                <span class="service-dot" aria-hidden="true"></span>
-                <span class="service-name">@svc.Name</span>
-                <span class="service-state">@svc.State</span>
+            <div class="svc @StateClass(svc)">
+                <span class="svc__dot" aria-hidden="true"></span>
+                <span class="svc__name sx-mono sx-truncate" title="@svc.Name">@svc.Name</span>
+                <span class="svc__state">@StateLabel(svc)</span>
             </div>
         }
     </div>
@@ -29,6 +30,30 @@ else
 
     protected override void OnParametersSet()
     {
-        _services = Services.ToList();
+        // Aktif dulu, lalu yang terpasang tapi mati, terakhir yang tidak terpasang;
+        // di dalam grup diurutkan nama A-Z.
+        _services = Services
+            .OrderByDescending(s => s.IsActive)
+            .ThenByDescending(s => s.IsInstalled)
+            .ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
+
+    private static string StateClass(ServiceStatus svc) =>
+        !svc.IsInstalled ? "is-missing" : svc.State switch
+        {
+            "active" => "is-active",
+            "failed" => "is-failed",
+            "inactive" => "is-inactive",
+            _ => "is-unknown",
+        };
+
+    private static string StateLabel(ServiceStatus svc) =>
+        !svc.IsInstalled ? "tidak terpasang" : svc.State switch
+        {
+            "active" => "aktif",
+            "failed" => "gagal",
+            "inactive" => "mati",
+            _ => "n/a",
+        };
 }

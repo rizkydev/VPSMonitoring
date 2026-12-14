@@ -1,10 +1,12 @@
 @*
-    Gauge lingkaran pakai CSS conic-gradient. Zero JS, zero dependency.
-    Color otomatis sesuai threshold: < 70% hijau, 70-90% kuning, > 90% merah.
+    Gauge lingkaran pakai conic-gradient. Zero JS, zero dependency.
+    Color otomatis sesuai threshold: warna aman/waspada/kritis.
 *@
 
 <div class="gauge @CssClass"
-     style="--gauge-value: @Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture); --gauge-color: @ColorHex; --gauge-size: @(Size)px;">
+     style="--gauge-value: @Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture); --gauge-color: @ColorHex; --gauge-size: @(Size)px;"
+     role="img"
+     aria-label="@AriaLabel">
     <div class="gauge-inner">
         <div class="gauge-value">@Value.ToString("0.#")%</div>
     </div>
@@ -23,8 +25,10 @@
 
     private string ColorHex => Value switch
     {
-        >= 90 => "#dc3545", // bootstrap danger
-        >= 70 => "#ffc107", // bootstrap warning
-        _     => "#198754", // bootstrap success
+        var v when v >= CriticalThreshold => "#f87171",
+        var v when v >= WarningThreshold => "#fbbf24",
+        _ => "#34d399",
     };
+
+    private string AriaLabel => $"Penggunaan {Value:0.#} persen";
 }

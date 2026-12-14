@@ -1,102 +1,235 @@
 @page "/logs"
 @implements IDisposable
 @inject IUpdateLogService LogService
+@inject IUpdateService UpdateService
+@inject ICredentialStore CredentialStore
 @inject NavigationManager Nav
 
 <PageTitle>Logs — VPS Monitoring Desktop</PageTitle>
 
-<div class="logs-page container-xl py-4">
-    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-4">
+<div class="sx-page">
+    <header class="sx-page-head">
         <div>
-            <h1 class="h3 mb-1">System Update Logs</h1>
-            <p class="text-secondary mb-0">
-                Histori semua proses update &amp; reboot. Disimpan lokal, persist antar session.
+            <div class="sx-page-eyebrow">Riwayat lokal</div>
+            <h1 class="sx-page-title">System Update Logs</h1>
+            <p class="sx-page-sub">
+                Semua proses update, refresh cache, dan reboot. Disimpan lokal dan bertahan antar sesi.
             </p>
         </div>
         <div class="d-flex align-items-center gap-2">
-            <span class="badge text-bg-secondary">@_entries.Count entri</span>
-            <button class="btn btn-outline-primary btn-sm" @onclick="LoadEntries" disabled="@_isLoading">
+            <span class="sx-pill">@_entries.Count entri</span>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="LoadEntries" disabled="@_isLoading">
                 @if (_isLoading)
                 {
-                    <span class="spinner-border spinner-border-sm me-1"></span>
+                    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                }
+                else
+                {
+                    <SxIcon Name="refresh" Size="14" />
                 }
                 <span>Refresh</span>
             </button>
-            <button class="btn btn-outline-danger btn-sm" @onclick="HandleClearAll"
+            <button class="btn btn-outline-danger btn-sm" @onclick="() => _confirmClear = true"
                     disabled="@(_isLoading || _entries.Count == 0)">
-                🗑️ Hapus Semua
+                <SxIcon Name="x" Size="14" />
+                <span>Hapus semua</span>
             </button>
         </div>
-    </div>
+    </header>
+
+    @if (_confirmClear)
+    {
+        <div class="logs-confirm">
+            <span>Hapus seluruh riwayat log? Tindakan ini tidak bisa dibatalkan.</span>
+            <div class="d-flex gap-2">
+                <button class="btn btn-secondary btn-sm" @onclick="() => _confirmClear = false">Batal</button>
+                <button class="btn btn-danger btn-sm" @onclick="HandleClearAll">Ya, hapus</button>
+            </div>
+        </div>
+    }
 
     @if (_isLoading && _entries.Count == 0)
     {
-        <div class="text-center text-secondary py-5">
-            <div class="spinner-border" role="status"></div>
-            <p class="mt-2 mb-0">Memuat log...</p>
+        <div class="sx-card">
+            <div class="sx-card-body">
+                <div class="sx-empty">
+                    <span class="spinner-border spinner-border-sm" role="status"></span>
+                    <span>Memuat log…</span>
+                </div>
+            </div>
         </div>
     }
     else if (_entries.Count == 0)
     {
-        <div class="empty-state text-center text-secondary py-5">
-            <div class="display-1">📋</div>
-            <p class="mb-0">Belum ada log. Log akan muncul setelah Anda jalankan operasi update atau reboot.</p>
+        <div class="sx-card">
+            <div class="sx-card-body">
+                <div class="sx-empty">
+                    <SxIcon Name="logs" Size="24" />
+                    <span>Belum ada log.</span>
+                    <span>Log muncul setelah Anda menjalankan update, refresh cache, atau reboot.</span>
+                </div>
+            </div>
         </div>
     }
     else
     {
-        <div class="logs-list">
-            @foreach (var entry in _entries)
+        <div class="logs-filters">
+            @foreach (var (key, label) in FilterOptions())
             {
-                <article class="card log-entry border-0 shadow-sm @GetEntryCssClass(entry)">
-                    <div class="card-body p-3">
-                        <div class="d-flex align-items-start gap-3">
-                            <span class="log-icon" aria-hidden="true">@GetEntryIcon(entry)</span>
-                            <div class="flex-grow-1 min-w-0">
-                                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1">
-                                    <div class="d-flex align-items-center gap-2 flex-wrap">
-                                        <span class="log-action log-action-@entry.Action">@GetActionLabel(entry.Action)</span>
-                                        @if (entry.Success)
-                                        {
-                                            <span class="badge text-bg-success">✓ Sukses</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="badge text-bg-danger">✗ Gagal</span>
-                                        }
-                                        @if (entry.RebootRequired)
-                                        {
-                                            <span class="badge text-bg-warning">⚠️ Reboot</span>
-                                        }
-                                    </div>
-                                    <span class="text-secondary small log-time" title="@entry.StartedAt.ToLocalTime().ToString("F")">
-                                        @FormatRelativeTime(entry.StartedAt)
-                                    </span>
-                                </div>
-                                <div class="log-summary">@entry.Summary</div>
-                                @if (!string.IsNullOrEmpty(entry.ErrorMessage))
+                var count = key is null ? _entries.Count : _entries.Count(e => MatchesFilter(e, key));
+                <button type="button"
+                        class="sx-chip @(_filter == key ? "is-active" : null)"
+                        @onclick="() => _filter = key">
+                    @label <span class="n">@count</span>
+                </button>
+            }
+        </div>
+
+        <div class="logs-timeline">
+            @foreach (var entry in VisibleEntries())
+            {
+                <article class="log @EntryTone(entry)">
+                    <div class="log__gutter">
+                        <span class="log__icon"><SxIcon Name="@EntryIcon(entry)" Size="14" /></span>
+                    </div>
+                    <div class="log__card">
+                        <div class="log__top">
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <span class="log__action">@ActionLabel(entry.Action)</span>
+                                <span class="sx-pill sx-pill--xs @(entry.Success ? "sx-pill--ok" : "sx-pill--danger")">
+                                    @(entry.Success ? "sukses" : "gagal")
+                                </span>
+                                @if (entry.PackagesUpgraded > 0)
                                 {
-                                    <div class="text-danger small mt-1">@entry.ErrorMessage</div>
+                                    <span class="sx-pill sx-pill--xs">@entry.PackagesUpgraded package</span>
                                 }
-                                @if (!string.IsNullOrEmpty(entry.FullLog))
+                                @if (entry.RebootRequired)
                                 {
-                                    <details class="mt-2">
-                                        <summary class="text-secondary small log-log-toggle">Lihat full log</summary>
-                                        <pre class="log-full">@entry.FullLog</pre>
-                                    </details>
+                                    <span class="sx-pill sx-pill--warn sx-pill--xs">reboot</span>
                                 }
                             </div>
+                            <span class="log__time" title="@entry.StartedAt.ToLocalTime().ToString("F")">
+                                @FormatRelativeTime(entry.StartedAt)
+                            </span>
                         </div>
+
+                        <div class="log__summary">@entry.Summary</div>
+
+                        @if (!string.IsNullOrEmpty(entry.ErrorMessage))
+                        {
+                            <div class="log__error">@entry.ErrorMessage</div>
+                        }
+
+                        @if (!string.IsNullOrEmpty(entry.FullLog))
+                        {
+                            <details class="log__details">
+                                <summary>Lihat output lengkap</summary>
+                                <pre class="sx-term__body">@entry.FullLog</pre>
+                            </details>
+                        }
                     </div>
                 </article>
             }
         </div>
     }
+    <div class="sx-card mt-3">
+        <div class="sx-card-head">
+            <h2 class="sx-card-title">
+                <span class="glyph"><SxIcon Name="server" Size="14" /></span>
+                Riwayat apt di server
+            </h2>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="LoadAptHistoryAsync" disabled="@_loadingHistory">
+                @if (_loadingHistory)
+                {
+                    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                }
+                else
+                {
+                    <SxIcon Name="refresh" Size="14" />
+                }
+                <span>@(_historyLoaded ? "Muat ulang" : "Muat dari server")</span>
+            </button>
+        </div>
+        <div class="sx-card-body">
+            @if (_historyError is not null)
+            {
+                <div class="alert alert-danger small mb-0">@_historyError</div>
+            }
+            else if (!_historyLoaded)
+            {
+                <div class="sx-empty">
+                    <SxIcon Name="server" Size="22" />
+                    <span>Riwayat diambil dari <code>/var/log/apt/history.log</code> di server.</span>
+                    <span>Termasuk update yang dijalankan manual lewat SSH, bukan hanya dari aplikasi ini.</span>
+                </div>
+            }
+            else if (_aptHistory.Count == 0)
+            {
+                <div class="sx-empty">
+                    <span>File history kosong atau tidak dapat dibaca.</span>
+                </div>
+            }
+            else
+            {
+                <div class="apt-history">
+                    @foreach (var entry in _aptHistory)
+                    {
+                        <div class="apt-entry">
+                            <div class="apt-entry__top">
+                                <span class="apt-entry__time">
+                                    @(entry.StartDate?.ToString("dd MMM yyyy HH:mm") ?? "waktu tidak terbaca")
+                                </span>
+                                <span class="sx-pill sx-pill--xs">@entry.PackageCount package</span>
+                                @if (entry.Upgraded.Count > 0)
+                                {
+                                    <span class="sx-pill sx-pill--xs">@entry.Upgraded.Count upgrade</span>
+                                }
+                                @if (entry.Installed.Count > 0)
+                                {
+                                    <span class="sx-pill sx-pill--xs">@entry.Installed.Count install</span>
+                                }
+                                @if (entry.Removed.Count > 0)
+                                {
+                                    <span class="sx-pill sx-pill--danger sx-pill--xs">@entry.Removed.Count hapus</span>
+                                }
+                            </div>
+                            <div class="apt-entry__cmd sx-truncate" title="@entry.CommandLine">@entry.CommandLine</div>
+                            <div class="apt-entry__meta">waktu server</div>
+
+                            @if (entry.PackageCount > 0)
+                            {
+                                <details class="log__details">
+                                    <summary>Lihat package</summary>
+                                    <div class="upd-held mt-1">
+                                        @foreach (var name in entry.Upgraded.Concat(entry.Installed).Take(20))
+                                        {
+                                            <span class="sx-pill sx-pill--xs">@name</span>
+                                        }
+                                        @foreach (var name in entry.Removed.Take(10))
+                                        {
+                                            <span class="sx-pill sx-pill--danger sx-pill--xs">@name</span>
+                                        }
+                                    </div>
+                                </details>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    </div>
 </div>
 
 @code {
     private List<UpdateLogEntry> _entries = new();
     private bool _isLoading;
+    private bool _confirmClear;
+    private string? _filter;
+
+    private List<AptHistoryEntry> _aptHistory = new();
+    private bool _loadingHistory;
+    private bool _historyLoaded;
+    private string? _historyError;
 
     protected override async Task OnInitializedAsync()
     {
@@ -109,7 +242,7 @@
         try
         {
             var all = await LogService.GetAllAsync();
-            _entries = all.ToList();
+            _entries = all.OrderByDescending(e => e.StartedAt).ToList();
         }
         finally
         {
@@ -117,37 +250,100 @@
         }
     }
 
+    private async Task LoadAptHistoryAsync()
+    {
+        _loadingHistory = true;
+        _historyError = null;
+        try
+        {
+            var config = await CredentialStore.LoadAsync();
+            if (config is null)
+            {
+                _historyError = "Koneksi SSH belum diatur. Buka Settings terlebih dahulu.";
+                return;
+            }
+
+            _aptHistory = (await UpdateService.GetAptHistoryAsync(config, 30)).ToList();
+            _historyLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            _historyError = $"Gagal membaca riwayat: {ex.Message}";
+        }
+        finally
+        {
+            _loadingHistory = false;
+        }
+    }
+
     private async Task HandleClearAll()
     {
-        var confirmed = await JS.InvokeAsync<bool>("confirm",
-            "Hapus semua log? Tindakan ini tidak bisa dibatalkan.");
-        if (!confirmed) return;
-
+        _confirmClear = false;
         await LogService.ClearAllAsync();
         _entries.Clear();
     }
 
-    private static string GetActionLabel(string action) => action switch
+    private IEnumerable<(string? Key, string Label)> FilterOptions() => new (string?, string)[]
     {
-        "update" => "📦 Update",
-        "reboot" => "🔌 Reboot",
-        "check" => "🔍 Check",
+        (null, "Semua"),
+        ("update", "Update"),
+        ("cache", "Cache"),
+        ("reboot", "Reboot"),
+        ("check", "Cek"),
+        ("service", "Service"),
+    };
+
+    private IEnumerable<UpdateLogEntry> VisibleEntries() =>
+        _filter is null ? _entries : _entries.Where(e => MatchesFilter(e, _filter));
+
+    private static bool MatchesFilter(UpdateLogEntry entry, string filter) => filter switch
+    {
+        "update" => entry.Action is "update" or "force-upgrade" or "install-by-name",
+        "service" => entry.Action is "service-disable" or "service-purge",
+        _ => entry.Action == filter,
+    };
+
+    private static string ActionLabel(string action) => action switch
+    {
+        "update" => "Update package",
+        "force-upgrade" => "Force full-upgrade",
+        "install-by-name" => "Update by name",
+        "cache" => "Refresh cache",
+        "cleanup" => "Autoremove",
+        "hold" => "Tahan package",
+        "unhold" => "Lepas hold",
+        "restart-service" => "Restart service",
+        "service-disable" => "Service dinonaktifkan",
+        "service-purge" => "Service dihapus",
+        "reboot" => "Reboot",
+        "cancel-reboot" => "Reboot dibatalkan",
+        "check" => "Pengecekan",
         _ => action,
     };
 
-    private static string GetEntryIcon(UpdateLogEntry entry) => entry.Action switch
+    private static string EntryIcon(UpdateLogEntry entry) => entry.Action switch
     {
-        "update" => "📦",
-        "reboot" => "🔌",
-        "check" => "🔍",
-        _ => "📋",
+        "update" or "force-upgrade" or "install-by-name" => "upgrade",
+        "cache" or "restart-service" => "refresh",
+        "service-disable" => "ban",
+        "service-purge" => "trash",
+        "cleanup" => "x",
+        "hold" or "unhold" => "shield",
+        "reboot" => "power",
+        "cancel-reboot" => "x",
+        _ => "logs",
     };
 
-    private static string GetEntryCssClass(UpdateLogEntry entry)
+    private static string EntryTone(UpdateLogEntry entry)
     {
-        if (!entry.Success) return "log-entry-failed";
-        if (entry.Action == "reboot" && entry.RebootPerformed) return "log-entry-reboot";
-        return "";
+        if (!entry.Success) return "log--danger";
+        return entry.Action switch
+        {
+            "reboot" or "cancel-reboot" => "log--warn",
+            "cache" => "log--info",
+            "service-purge" => "log--warn",
+            _ => "log--ok",
+        };
     }
 
     private static string FormatRelativeTime(DateTime utcTime)
@@ -160,8 +356,6 @@
         if (delta.TotalDays < 7) return $"{(int)delta.TotalDays} hari lalu";
         return local.ToString("dd MMM yyyy HH:mm");
     }
-
-    [Inject] private IJSRuntime JS { get; set; } = null!;
 
     public void Dispose()
     {

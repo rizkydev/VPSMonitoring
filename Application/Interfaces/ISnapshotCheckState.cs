@@ -16,9 +16,6 @@ public interface ISnapshotCheckState
     /// <summary>True saat proses fetch sedang berjalan.</summary>
     bool IsChecking { get; }
 
-    /// <summary>Timestamp UTC dari fetch terakhir (sukses maupun gagal).</summary>
-    DateTime? LastCheckedAt { get; }
-
     /// <summary>Error message dari fetch terakhir (kalau ada).</summary>
     string? LastError { get; }
 

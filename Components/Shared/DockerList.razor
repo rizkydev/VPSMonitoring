@@ -4,33 +4,32 @@
 
 @if (_containers.Count == 0)
 {
-    <div class="empty-state text-center text-secondary py-3">
-        <small>Docker tidak terinstall atau tidak ada container yang jalan.</small>
+    <div class="sx-empty">
+        <SxIcon Name="box" Size="20" />
+        <span>Docker tidak terinstall atau tidak ada container yang jalan.</span>
     </div>
 }
 else
 {
-    <ul class="docker-list">
+    <ul class="dk">
         @foreach (var c in _containers)
         {
-            <li class="docker-item">
-                <div class="d-flex align-items-start gap-2 flex-grow-1 min-w-0">
-                    <span class="docker-icon" aria-hidden="true">📦</span>
-                    <div class="flex-grow-1 min-w-0">
-                        <div class="docker-name text-truncate" title="@c.Name">@c.Name</div>
-                        <div class="docker-image text-secondary font-monospace small text-truncate" title="@c.Image">@c.Image</div>
-                    </div>
+            <li class="dk__item">
+                <span class="dk__icon"><SxIcon Name="box" Size="14" /></span>
+                <div class="sx-min-w-0 dk__main">
+                    <div class="dk__name sx-truncate" title="@c.Name">@c.Name</div>
+                    <div class="dk__image sx-mono sx-truncate" title="@c.Image">@c.Image</div>
                 </div>
-                <div class="docker-ports">
+                <div class="dk__ports">
                     @if (c.ExposedPorts.Count == 0)
                     {
-                        <span class="text-secondary small">no ports</span>
+                        <span class="dk__noports">no ports</span>
                     }
                     else
                     {
-                        @foreach (var p in c.ExposedPorts)
+                        @foreach (var port in c.ExposedPorts)
                         {
-                            <span class="port-badge">@p</span>
+                            <span class="dk__port sx-mono">@port</span>
                         }
                     }
                 </div>

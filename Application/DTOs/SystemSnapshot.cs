@@ -96,6 +96,12 @@ public sealed class ServiceStatus
     public string Name { get; init; } = string.Empty;
     public bool IsActive { get; init; }
     public string State { get; init; } = string.Empty;  // "active", "inactive", "failed", "unknown"
+
+    /// <summary>
+    /// False kalau unit-nya memang tidak ada di server. <c>systemctl is-active</c> mengembalikan
+    /// "inactive" untuk unit yang tidak terpasang, jadi tanpa flag ini keduanya tampak sama.
+    /// </summary>
+    public bool IsInstalled { get; init; } = true;
 }
 
 public sealed class DockerContainer

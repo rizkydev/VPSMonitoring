@@ -50,12 +50,17 @@ namespace VPS_Monitor_Desktop_App
             builder.Services.AddSingleton<IUpdateService, SshUpdateService>();
             builder.Services.AddSingleton<IServerControlService, SshServerControlService>();
             builder.Services.AddSingleton<IUpdateLogService, JsonUpdateLogService>();
+            builder.Services.AddSingleton<IServerUsageService, SshServerUsageService>();
+            builder.Services.AddSingleton<IUsageBaselineStore, JsonUsageBaselineStore>();
+            builder.Services.AddSingleton<IServiceRemovalService, SshServiceRemovalService>();
 
             // Singleton STATE services — hold CancellationToken di level app (bukan component)
             // supaya long-running process (Cek Sekarang, Update Packages) TIDAK ke-cancel
             // saat user navigate ke page lain. Component subscribe event untuk re-render.
             builder.Services.AddSingleton<ISnapshotCheckState, SnapshotCheckState>();
             builder.Services.AddSingleton<IUpdateState, UpdateState>();
+            builder.Services.AddSingleton<IUsageState, UsageState>();
+            builder.Services.AddSingleton<IServiceRemovalState, ServiceRemovalState>();
 
 #if DEBUG
     		builder.Services.AddBlazorWebViewDeveloperTools();

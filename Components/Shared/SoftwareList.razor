@@ -2,16 +2,16 @@
     Software terinstall: search + filter kategori + grouped list.
 *@
 
-<div class="software-section">
-    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-        <div class="flex-grow-1">
+<div class="sw">
+    <div class="sw__toolbar">
+        <div class="sw__search">
+            <SxIcon Name="tag" Size="13" />
             <input type="search"
-                   class="form-control"
-                   placeholder="🔍 Cari package..."
+                   placeholder="Cari package…"
                    @bind="_search"
                    @bind:event="oninput" />
         </div>
-        <div class="text-secondary small">
+        <span class="sw__count">
             @if (_search.Length > 0)
             {
                 <span>@FilteredPackages().Count() dari @_allPackages.Count</span>
@@ -20,57 +20,57 @@
             {
                 <span>@_allPackages.Count package</span>
             }
-        </div>
+        </span>
     </div>
 
-    <div class="category-chips mb-3">
+    <div class="sx-chip-row">
         <button type="button"
-                class="category-chip @(_activeCategory is null ? "active" : null)"
+                class="sx-chip @(_activeCategory is null ? "is-active" : null)"
                 @onclick="@(() => _activeCategory = null)">
-            Semua (@_allPackages.Count)
+            Semua <span class="n">@_allPackages.Count</span>
         </button>
         @foreach (var cat in Enum.GetValues<PackageCategory>())
         {
             var count = _allPackages.Count(p => p.Category == cat);
             if (count == 0) continue;
             <button type="button"
-                    class="category-chip @(_activeCategory == cat ? "active" : null) category-@cat.ToString().ToLowerInvariant()"
+                    class="sx-chip @(_activeCategory == cat ? "is-active" : null)"
                     @onclick="@(() => _activeCategory = cat)">
-                @CategoryIcon(cat) @cat (@count)
+                @cat <span class="n">@count</span>
             </button>
         }
     </div>
 
     @if (!FilteredPackages().Any())
     {
-        <div class="empty-state text-center text-secondary py-4">
-            <div class="display-1">📦</div>
-            <p>Tidak ada package yang cocok dengan filter.</p>
+        <div class="sx-empty">
+            <SxIcon Name="cube" Size="20" />
+            <span>Tidak ada package yang cocok dengan filter.</span>
         </div>
     }
     else
     {
-        <div class="software-groups">
+        <div class="sw__groups">
             @foreach (var group in GroupedPackages())
             {
-                <details class="software-group" open>
-                    <summary class="software-group-header">
-                        <span class="group-icon">@CategoryIcon(group.Category)</span>
-                        <span class="group-label">@group.Category</span>
-                        <span class="badge text-bg-secondary">@group.Packages.Count</span>
+                <details class="sw__group" open>
+                    <summary class="sw__group-head">
+                        <span class="sw__group-icon"><SxIcon Name="@IconFor(group.Category)" Size="13" /></span>
+                        <span class="sw__group-label">@group.Category</span>
+                        <span class="sx-pill sx-pill--xs">@group.Packages.Count</span>
                     </summary>
-                    <ul class="software-list">
+                    <ul class="sw__list">
                         @foreach (var pkg in group.Packages.Take(50))
                         {
-                            <li class="software-item">
-                                <span class="software-name" title="@pkg.Name">@pkg.Name</span>
-                                <span class="software-version text-secondary font-monospace">@pkg.Version</span>
+                            <li class="sw__item">
+                                <span class="sw__name sx-mono sx-truncate" title="@pkg.Name">@pkg.Name</span>
+                                <span class="sw__version sx-mono">@pkg.Version</span>
                             </li>
                         }
                         @if (group.Packages.Count > 50)
                         {
-                            <li class="software-item text-secondary small">
-                                ...dan @(group.Packages.Count - 50) lainnya
+                            <li class="sw__item sw__item--more">
+                                …dan @(group.Packages.Count - 50) package lainnya
                             </li>
                         }
                     </ul>
@@ -113,15 +113,15 @@
             .Select(g => (g.Key, g.ToList()));
     }
 
-    private static string CategoryIcon(PackageCategory cat) => cat switch
+    private static string IconFor(PackageCategory cat) => cat switch
     {
-        PackageCategory.WebServer  => "🌐",
-        PackageCategory.Database    => "🗄️",
-        PackageCategory.Runtime     => "⚙️",
-        PackageCategory.Container   => "📦",
-        PackageCategory.Security    => "🛡️",
-        PackageCategory.Network     => "🔌",
-        PackageCategory.System      => "🧩",
-        _ => "📄",
+        PackageCategory.WebServer => "globe",
+        PackageCategory.Database => "disk",
+        PackageCategory.Runtime => "settings",
+        PackageCategory.Container => "box",
+        PackageCategory.Security => "shield",
+        PackageCategory.Network => "globe",
+        PackageCategory.System => "cube",
+        _ => "tag",
     };
 }

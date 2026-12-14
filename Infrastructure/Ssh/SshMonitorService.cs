@@ -41,7 +41,15 @@ public sealed class SshMonitorService : IVpsMonitorService
         echo "=== services ==="
         for svc in nginx apache2 mysql mariadb postgresql docker fail2ban ufw redis-server php8.1-fpm php8.2-fpm php8.3-fpm php-fpm caddy; do
           state=$(systemctl is-active $svc 2>/dev/null)
-          echo "$svc=${state:-unknown}"
+          if systemctl list-unit-files "$svc.service" --no-legend --no-pager 2>/dev/null | grep -q . \
+            || [ -f "/etc/systemd/system/$svc.service" ] \
+            || [ -f "/lib/systemd/system/$svc.service" ] \
+            || [ -f "/usr/lib/systemd/system/$svc.service" ]; then
+            installed=1
+          else
+            installed=0
+          fi
+          echo "$svc=${state:-unknown}|$installed"
         done
         echo "=== nginx-config ==="
         # Cari konfigurasi nginx di beberapa lokasi umum:
@@ -432,14 +440,25 @@ public sealed class SshMonitorService : IVpsMonitorService
             var sepIdx = line.IndexOf('=');
             if (sepIdx <= 0) continue;
             var name = line[..sepIdx].Trim();
-            var state = line[(sepIdx + 1)..].Trim();
+            var value = line[(sepIdx + 1)..].Trim();
             if (string.IsNullOrEmpty(name)) continue;
+
+            // Format: "nama=state|installed" (installed opsional untuk kompatibilitas).
+            var state = value;
+            var isInstalled = true;
+            var pipeIdx = value.IndexOf('|');
+            if (pipeIdx >= 0)
+            {
+                state = value[..pipeIdx].Trim();
+                isInstalled = value[(pipeIdx + 1)..].Trim() != "0";
+            }
 
             result.Add(new ServiceStatus
             {
                 Name = name,
                 State = state,
                 IsActive = state == "active",
+                IsInstalled = isInstalled,
             });
         }
         return result;

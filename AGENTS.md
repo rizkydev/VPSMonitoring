@@ -14,7 +14,7 @@
 
 ```powershell
 # Restore + build (Windows target utama)
-dotnet build "C:\Users\Rocky\Documents\Workplace\Portofolio\VPS Monitor Desktop App\VPS Monitor Desktop App.csproj" -f net10.0-windows10.0.19041.0
+dotnet build "VPS Monitor Desktop App.csproj" -f net10.0-windows10.0.19041.0
 
 # Atau buka di Visual Studio / Rider, langsung F5
 # Active debug profile: Windows Machine
@@ -76,6 +76,21 @@ VPS Monitor Desktop App/
 - **Service registration**: `AddSingleton` (semua service stateless)
 - **CancellationToken** disupport di semua async public method
 
+## UI & Design System
+
+- **Semua style global di `wwwroot/app.css`.** Jangan pakai `*.razor.css` — CSS isolation
+  tidak ter-load konsisten di BlazorWebView/WebView2 pada setup ini (sudah dicoba: style
+  komponen hilang saat runtime, walaupun bundle `*.styles.css` terbentuk). Konvensi:
+  token `--sx-*`, primitif `.sx-*` (card, pill, seg, option, attention, metrics, chip,
+  term, danger-zone), lalu blok per-komponen di bagian bawah file.
+- **Ikon**: `Components/Shared/SxIcon.razor` → `<SxIcon Name="refresh" Size="14" />`.
+  Emoji hanya untuk teks naratif, bukan kontrol UI.
+- **Bootstrap bridge**: `[data-bs-theme=dark]` memetakan `--bs-*` ke token `--sx-*`,
+  jadi `.btn` / `.form-control` / `.badge` ikut palet tanpa override per komponen.
+- **JS helper**: `wwwroot/app.js` (`sxScrollLog`, `sxCopy`) — di-include dari `index.html`.
+- Catatan desain, referensi (Cockpit, CloudPanel, Netdata, dll) dan rekomendasi fitur:
+  `docs/redesign-system-updates.md`.
+
 ## Konflik Nama yang Sudah Di-Resolve
 
 ⚠️ **`VPS_Monitor_Desktop_App.Application` bentrok dengan `Microsoft.Maui.Controls.Application`**.
@@ -103,7 +118,7 @@ Lihat `Infrastructure/Ssh/SshMonitorService.cs:30-66` untuk script lengkap. Sect
 - `uptime` → Uptime + load average
 - `os-release` → OS family detection
 - `packages` → `dpkg-query` (Debian) atau `rpm -qa` (RHEL fallback)
-- `services` → loop 14 service umum (nginx, apache2, mysql, dll) via `systemctl is-active`
+- `services` → loop 14 service umum (nginx, apache2, mysql, dll) via `systemctl is-active` + cek keberadaan unit (`systemctl list-unit-files` / file `.service`) → status dibedakan antara **mati** dan **tidak terpasang**
 - `nginx-config` + `nginx-status` → websites (grep sites-enabled untuk server_name)
 - `apache-config` + `apache-status` → websites (apache2ctl -S)
 - `docker-ps` → running containers + exposed ports
@@ -133,6 +148,11 @@ Tidak ada state management library (Redux, dll). Pakai:
 ✅ Dark mode default
 ✅ Error handling (banner + skeleton + last-known state)
 ✅ Mobile/responsive layout (Bootstrap grid breakpoints)
+✅ UI/UX redesign: design token global `--sx-*`, header dengan status live, daftar "butuh perhatian", ring gauge + load bar, timeline Logs, Settings 2 kolom
+✅ System Updates hub: health banner, tab Update/Cache/Reboot, panel log inline (tanpa modal blocking), mode "Pilih package" (`apt install --only-upgrade`), countdown reboot + **Batalkan Reboot** (`shutdown -c`)
+✅ Rekomendasi P1: deteksi `needrestart` + restart service, riwayat apt server di halaman Logs, pratinjau autoremove/kernel/cache (dry run), hold/unhold package, konfirmasi berbasis risiko (ketik host untuk kernel/systemd/ssh)
+✅ Jejak pemakaian: kartu "Jejak Pemakaian" (aktivitas terakhir per service dari journal + baseline lokal; bukti eksekusi binary package lewat `lastcomm` bila `acct` terpasang), ambang idle 15 hari
+✅ Perawatan service: kartu "Perawatan Service" untuk service terpasang yang tidak aktif — **Nonaktifkan** (`systemctl disable --now`, reversibel) dan **Hapus permanen** (`apt-get purge` package pemilik unit). Pratinjau dry-run (`apt-get -s purge`) menampilkan unit file, package, dependensi, dan daftar package yang ikut terhapus; guardrail: blocklist komponen inti (`ProtectedServices`), purge hanya untuk idle ≥ 15 hari, konfirmasi ketik nama host, satu aksi dalam satu waktu; setiap aksi tercatat di halaman Logs (filter "Service")
 
 ## Known Issues
 
@@ -235,7 +255,7 @@ Dari brief, 10 fitur opsional. Status:
 | 6 | Multi-Server Profile | ❌ — major refactor. `ICredentialStore` perlu support multiple profiles + dropdown UI. |
 | 7 | Export/Share Report (PDF) | ❌ — perlu library PDF (QuestPDF?). |
 | 8 | Riwayat Pengecekan Lokal | ❌ — perlu storage (SQLite atau JSON file). |
-| 9 | Quick Action (restart service) | ❌ — perlu konfirmasi dialog + `ISshService.ExecuteCommandAsync` (sudah ada). |
+| 9 | Quick Action (restart service) | ✅ restart dari daftar `needrestart`; nonaktifkan/hapus service via kartu **Perawatan Service** (`systemctl disable --now`, `apt-get purge`). |
 | 10 | Auto-detect OS Family | ✅ enum-nya done, command selection belum di-switch per family. |
 
 **Belum test runtime**: kode sudah compile tapi belum dijalankan dengan VPS sungguhan. Untuk verifikasi pertama, butuh:

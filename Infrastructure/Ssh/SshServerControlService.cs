@@ -50,24 +50,68 @@ public sealed class SshServerControlService : IServerControlService
         }
     }
 
-    public async Task<bool> PingAsync(SshConnectionConfig config, CancellationToken ct = default)
+    public async Task<bool> CancelRebootAsync(SshConnectionConfig config, CancellationToken ct = default)
     {
+        // 'shutdown -c' membatalkan shutdown/reboot yang masih dalam masa tenggang.
+        // Return false kalau server menolak (mis. proses restart sudah berjalan).
+        using var client = CreateClient(config, RebootCommandTimeoutSeconds);
+        await Task.Run(() => client.Connect(), ct);
+
+        if (!client.IsConnected) return false;
+
         try
         {
-            using var client = CreateClient(config, PingTimeoutSeconds);
-            // Race connection + cancellation
-            var connectTask = Task.Run(() => client.Connect(), ct);
-            var completed = await Task.WhenAny(connectTask, Task.Delay(PingTimeoutSeconds * 1000, ct));
-            if (completed != connectTask) return false;
-
-            await connectTask; // propagate exception if any
-            var isUp = client.IsConnected;
-            try { client.Disconnect(); } catch { /* ignore */ }
-            return isUp;
+            using var cmd = client.CreateCommand("shutdown -c 2>&1");
+            cmd.CommandTimeout = TimeSpan.FromSeconds(RebootCommandTimeoutSeconds);
+            cmd.Execute();
+            return cmd.ExitStatus == 0;
         }
         catch
         {
             return false;
+        }
+        finally
+        {
+            try { client.Disconnect(); } catch { /* ignore */ }
+        }
+    }
+
+    public Task<bool> PingAsync(SshConnectionConfig config, CancellationToken ct = default)
+    {
+        if (ct.IsCancellationRequested) return Task.FromResult(false);
+
+        // Seluruh siklus hidup client (connect → dispose) berjalan di dalam satu task.
+        // Kalau ping timeout, task dibiarkan selesai sendiri: client TIDAK di-dispose
+        // saat Connect() masih berjalan, dan semua exception ditangkap di dalam task.
+        // Sebelumnya pola WhenAny + using membuat SshOperationTimeoutException lolos
+        // sebagai unobserved task exception ("Connection failed to establish within
+        // 3000 milliseconds") saat polling setelah reboot.
+        var work = Task.Run(() =>
+        {
+            SshClient? client = null;
+            try
+            {
+                client = CreateClient(config, PingTimeoutSeconds);
+                client.Connect();
+                return client.IsConnected;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                try { client?.Dispose(); } catch { /* ignore */ }
+            }
+        });
+
+        return AwaitPingAsync(work);
+
+        static async Task<bool> AwaitPingAsync(Task<bool> task)
+        {
+            var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(PingTimeoutSeconds + 7)));
+            if (completed != task) return false;
+            return await task; // tidak pernah throw: exception ditangani di dalam task
         }
     }
 

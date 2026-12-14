@@ -1,250 +1,208 @@
-# 🖥️ VPS Monitoring Desktop
+# VPS Monitoring Desktop
 
-> Desktop companion tool monitoring VPS (Ubuntu/Linux) via SSH. On-demand only — tidak ada polling/background loop, semua data diambil saat user klik "Cek Sekarang". Universal: support semua provider VPS Linux.
+Desktop app untuk memantau dan merawat VPS Linux lewat SSH — tanpa membuka web console provider.
+Semua data diambil **on-demand**: tidak ada polling, tidak ada background loop, tidak ada agent yang
+dipasang di server.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
-[![.NET 10](https://img.shields.io/badge/.NET-10.0-blue.svg)](https://dotnet.microsoft.com/)
-[![MAUI](https://img.shields.io/badge/MAUI-Hybrid-purple.svg)](https://learn.microsoft.com/dotnet/maui/)
-
-## 📋 Daftar Isi
-
-- [Gambaran](#-gambaran)
-- [Fitur](#-fitur)
-- [Tech Stack](#-tech-stack)
-- [Prerequisites](#-prerequisites)
-- [Build & Run](#-build--run)
-- [Konfigurasi SSH](#-konfigurasi-ssh)
-- [Project Structure](#-project-structure)
-- [Publish (.exe)](#-publish-exe)
-- [Security & Disclaimer](#-security--disclaimer)
-- [Lisensi & Credit](#-lisensi--credit)
-
-## 🎯 Gambaran
-
-Aplikasi desktop untuk **monitoring VPS Linux** tanpa harus login ke web console provider atau SSH manual. On-demand monitoring — tidak ada auto-polling, jadi tidak membebani resource server. Semua data dikumpulkan via SSH command yang dikirim saat user klik tombol "Cek Sekarang".
-
-**Kenapa perlu?**
-- Tidak perlu buka web console provider hanya untuk cek CPU/RAM
-- Lihat semua metrics dalam satu dashboard rapi
-- Restart service, update package, reboot server — semua dari satu window
-- History log operasi untuk audit trail
-
-## ✨ Fitur
-
-### Resource Monitoring
-- 🧠 **CPU** usage (%) + core count — dari `top -bn1` & `nproc`
-- 💾 **Memory** (%) + used/total dalam GB — dari `free -m`
-- 📀 **Storage** (%) + breakdown per-disk jika multi-mount — dari `df -h`
-- ⏱️ **Uptime** + Load Average (1/5/15 menit) — dari `uptime`
-- Color-coded gauge: hijau < 70%, kuning 70-90%, merah ≥ 90%
-
-### Hosted Websites
-- 🌐 Auto-detect website dari nginx/apache config + Docker containers
-- Badge 🔒 SSL jika port 443 listening
-- Click → buka di browser default via `Launcher.OpenAsync()`
-
-### Service Management
-- ⚙️ Status 14 service umum (nginx, apache2, mysql, postgresql, docker, fail2ban, ufw, redis, php-fpm, caddy, dll)
-- Visual indicator: 🟢 active, 🔴 failed, ⚪ inactive
-- 🛡️ Firewall (UFW) — status + open ports dengan ALLOW/DENY badge
-
-### Software & Docker
-- 🧩 **Software Terinstall** — list dengan search real-time + 8 kategori filter (Web Server, Database, Runtime, Container, Security, Network, System, Other)
-- 📦 **Docker Containers** — running containers + exposed ports
-
-### System Updates (3-Tab Interface)
-- 🧹 **Refresh Cache** — bersihkan `apt clean` + re-fetch index (untuk data stale)
-- 📦 **Update** — `apt-get upgrade -y` (default, safe)
-- 🔧 **Force Upgrade** — `apt full-upgrade -y` (bypass phased updates)
-- 🎯 **Force Install by Name** — `apt install -y --only-upgrade <paket>` (granular)
-- 🔌 **Reboot Server** — `shutdown -r +1` dengan auto-detection server kembali online
-
-### Logs & History
-- 📋 Tab Logs dengan persistent storage (`FileSystem.AppDataDirectory`)
-- Setiap operasi update/reboot/check tercatat dengan timestamp + status
-- Tombol 🗑️ **Hapus Semua Log** untuk clean up
-- JSON file format — atomic write, FIFO max 100 entries
-
-### First-Run Setup
-- 🔐 Form konfigurasi SSH di `/settings` (host, port, username, password/key)
-- 🧪 Test koneksi sebelum save
-- 🔒 Kredensial disimpan di MAUI `SecureStorage` (terenkripsi di Windows Credential Manager)
-
-### UX
-- 🌙 **Dark mode default** + responsive layout
-- 📱 Responsive grid (xs/sm/md/xl Bootstrap breakpoints)
-- 🎨 Bootstrap 5.3.3 utility classes, custom CSS seminimal mungkin
-- ⚡ Cancel previous request otomatis jika user double-click "Cek Sekarang"
-
-## 🛠️ Tech Stack
-
-| Layer | Technology |
-|---|---|
-| **Framework** | .NET 10.0 + .NET MAUI Hybrid (Blazor WebView) |
-| **UI** | Razor Components + Bootstrap 5.3.3 |
-| **SSH Client** | SSH.NET (Renci.SshNet) 2026.0.0 |
-| **State** | Local component state, no Redux/MobX |
-| **Storage** | MAUI `SecureStorage` (credentials) + JSON file (logs) |
-| **Architecture** | Folder-based Clean Architecture (Application, Infrastructure, Components) |
-
-## 📋 Prerequisites
-
-- **.NET 10 SDK** (10.0.400 atau lebih baru)
-- **MAUI Workload** — install dengan:
-  ```powershell
-  dotnet workload install maui-windows
-  ```
-- **Visual Studio 2022** v17.x+ (dengan .NET 10 preview) atau **Visual Studio Code** + C# Dev Kit
-- **VPS Ubuntu/Linux** dengan SSH root access (atau user dengan sudo)
-
-## 🚀 Build & Run
-
-### Clone
-```bash
-git clone https://github.com/rizkydev/VPSMonitoring.git
-cd VPSMonitoring
-```
-
-### Restore & Build (Windows target)
-```powershell
-dotnet restore
-dotnet build -f net10.0-windows10.0.19041.0
-```
-
-### Run dari Visual Studio
-1. Buka `VPS Monitoring Desktop App.slnx`
-2. Pilih profile **Windows Machine** (default)
-3. Tekan **F5**
-
-### Run dari command line
-```powershell
-dotnet run --project "VPS Monitoring Desktop App.csproj" -f net10.0-windows10.0.19041.0
-```
-
-## 🔐 Konfigurasi SSH
-
-Saat pertama kali buka app, otomatis redirect ke `/settings`. Isi form:
-
-| Field | Value | Catatan |
-|---|---|---|
-| Host | `rizky.pro` (atau IP VPS) | IP numerik juga OK |
-| Port | `22` | Default SSH |
-| Username | `root` | Hardcoded untuk VPS monitoring |
-| Auth Method | `Password` atau `Private Key` | Private key support raw text atau path ke `.pem` file |
-
-Klik **Test Koneksi** untuk verifikasi. Kalau sukses, klik **Simpan** → kredensial tersimpan encrypted di `SecureStorage` → redirect ke dashboard.
-
-## 📁 Project Structure
-
-```
-VPS Monitoring Desktop App/
-├── Application/          # Kontrak & DTO (zero external dependency)
-│   ├── DTOs/             # SshConnectionConfig, SystemSnapshot, UpdateLogEntry, dll
-│   ├── Interfaces/       # ISshService, ICredentialStore, IVpsMonitorService, IUpdateService, dll
-│   └── Services/         # PackageCategorizer (heuristic)
-├── Infrastructure/       # Implementasi
-│   ├── Ssh/              # SshNetService, SshMonitorService, SshUpdateService, SshServerControlService
-│   └── Storage/          # SecureCredentialStore, JsonUpdateLogService
-├── Components/           # Razor UI (presentation)
-│   ├── Layout/           # NavMenu (top-center), MainLayout
-│   ├── Pages/            # Home (dashboard), Settings, Logs
-│   └── Shared/           # Gauge, SoftwareList, WebsiteList, ServiceList, DockerList, FirewallCard, UpdateCard
-├── Platforms/            # MAUI platform code
-├── Resources/            # Icons, fonts, splash
-├── wwwroot/              # Blazor web assets (index.html, app.css, lib/bootstrap)
-├── App.xaml(.cs)
-├── MainPage.xaml(.cs)
-├── MauiProgram.cs        # DI registrations
-├── AGENTS.md             # Project memory untuk AI agent sessions
-└── VPS Monitor Desktop App.csproj
-```
-
-**Layer dependency:**
-- `Components → Application + Infrastructure` (UI boleh tahu keduanya)
-- `Infrastructure → Application` (implementasi depend interface)
-- `Application → nothing` (pure contracts & DTOs)
-
-## 📦 Publish (.exe)
-
-Lihat detail di [AGENTS.md](./AGENTS.md) → section "Build & Run". Ringkas:
-
-```cmd
-cd /d "C:\Users\Rocky\Documents\Workplace\Portofolio\VPS Monitor Desktop App"
-dotnet publish -f net10.0-windows10.0.19041.0 -c Release -r win-x64 --self-contained false -p:PublishSingleFile=false -p:WindowsOnly=true
-```
-
-Output di `bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\`.
-
-**Catatan penting:** Untuk .NET 10 + MAUI 10.0.20, `PublishSingleFile=true` + `WindowsAppSDKSelfContained=true` punya issue dengan WinAppSDK 2.x conflict. **Framework-dependent** (di atas) lebih reliable — tapi butuh .NET 10 runtime di mesin target. Untuk portofolio, install manual: https://dotnet.microsoft.com/download/dotnet/10.0.
-
-## 🛡️ Security & Disclaimer
-
-### Keamanan yang Diterapkan
-- ✅ Kredensial disimpan di MAUI `SecureStorage` (terenkripsi di Windows Credential Manager)
-- ✅ Support SSH key-based auth (lebih aman dari password)
-- ✅ Tidak pernah print/log kredensial ke console
-- ✅ SSH connection di-disconnect setelah command selesai
-- ✅ Update action butuh confirmation modal eksplisit
-- ✅ Reboot pakai `shutdown -r +1` (delay 1 menit, cancelable via `sudo shutdown -c`)
-
-### Yang Harus Anda Ketahui
-
-> ⚠️ **Aplikasi ini menjalankan command langsung di server Anda via SSH dengan privilege setara user yang login.** Untuk user `root`, itu berarti **akses penuh tanpa konfirmasi lagi di server**.
-
-**Tanggung jawab Anda sebagai user:**
-- 🔍 **Baca setiap command** sebelum klik OK (app nampilkan command yang akan dijalankan, tapi tidak setiap output detail)
-- 🧪 **Test di VPS non-production dulu** — pakai VPS development atau instance terpisah
-- 💾 **Backup data** sebelum run "Force Upgrade" atau "Reboot"
-- 📜 **Audit Logs** secara berkala di tab `📋 Logs` — semua operasi tercatat dengan timestamp
-- 🔐 **Jangan share kredensial** — kredensial hanya tersimpan di mesin lokal Anda
-
-**Limitasi yang tidak bisa di-fix dari app:**
-- ❌ Tidak bisa undo reboot setelah `shutdown -r +1` terkirim (sampai 1 menit, lalu tidak ada jalan kembali)
-- ❌ Tidak bisa interrupt `apt-get upgrade` yang sedang berjalan (SSH.NET tidak support mid-command cancel)
-- ❌ Tidak bisa OS upgrade (`do-release-upgrade`) — terlalu berisiko untuk automasi
-
-## 🐛 Troubleshooting
-
-### `.exe` tidak bisa dibuka
-1. Install **Windows App Runtime 1.7+**: https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads
-2. Install **WebView2 Runtime** (biasanya sudah ada di Windows 10/11 modern): https://developer.microsoft.com/microsoft-edge/webview2/
-3. Pastikan **.NET 10 Runtime** terinstall (untuk framework-dependent publish)
-
-### SSH connection gagal
-- Test manual dari terminal: `ssh root@your-server.com`
-- Pastikan port 22 terbuka di firewall VPS
-- Cek private key permission di Linux (`chmod 600 key.pem`)
-
-### Package stuck setelah update
-Lihat tab 🎯 **By Name** di System Updates card, atau baca [AGENTS.md](./AGENTS.md) untuk detail phased updates.
-
-## 📄 Lisensi & Credit
-
-**License:** [MIT](./LICENSE) — lihat file LICENSE untuk detail lengkap.
-
-**⚠️ ATTRIBUTION REQUIRED:** Jika Anda fork, copy, modifikasi, atau distribute software ini (apapun bentuknya), Anda **WAJIB**:
-- Preserve copyright notice "Copyright (c) 2026 Rizky (rizkydev)"
-- Cantumkan credit ke original author di README/documentation/deployment
-- Jangan claim sebagai karya asli Anda
-
-**⚠️ NO LIABILITY:** Penulis TIDAK bertanggung jawab atas:
-- Downtime, data loss, atau corruption di server Anda
-- Kerugian finansial dari cloud resource usage
-- Security breach atau unauthorized access
-- System instability atau package conflict
-- Efek samping lainnya dari penggunaan software ini
-
-Gunakan dengan risiko Anda sendiri. **Test di environment non-production dulu.**
-
-## 🙏 Credit
-
-**Original Author:** [Rizky (@rizkydev)](https://github.com/rizkydev)
-
-**Built with:**
-- [SSH.NET](https://github.com/sshnet/SSH.NET) — MIT License
-- [Bootstrap 5.3.3](https://getbootstrap.com/) — MIT License
-- [.NET MAUI](https://learn.microsoft.com/dotnet/maui/) — MIT License
+[![.NET](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
+[![.NET MAUI](https://img.shields.io/badge/.NET%20MAUI-Hybrid-7C3AED.svg)](https://learn.microsoft.com/dotnet/maui/)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-0A7EA4.svg)](#requirements)
 
 ---
 
-⭐ **Star repo ini** jika bermanfaat untuk Anda!
+## Kenapa aplikasi ini
+
+Login SSH hanya untuk melihat CPU, mengecek service mati, atau memperbarui package itu merepotkan.
+Aplikasi ini menyatukan pekerjaan harian tersebut dalam satu jendela:
+
+- **Satu tombol** mengumpulkan semua metrik dalam satu sesi SSH.
+- **Aman secara default**: aksi destruktif (update, autoremove, reboot) selalu lewat konfirmasi,
+  dengan perintah aslinya ditampilkan sebelum dijalankan.
+- **Tanpa agen**: cukup SSH yang memang sudah aktif di VPS.
+
+---
+
+## Fitur
+
+### Dashboard
+- Metrik CPU, memory, storage, uptime + load average (ring gauge, ambang warna 70/90%).
+- Daftar **butuh perhatian**: reboot tertunda, security update, service gagal, disk ≥ 90%, UFW nonaktif.
+- Multi-disk dengan urutan `% tertinggi/terendah` dan `nama A–Z/Z–A`.
+- Website yang di-hosting (badge SSL, klik untuk membuka browser), status 14 service umum
+  (aktif dulu, lalu nama A–Z), UFW + port terbuka, container Docker, daftar package
+  (cari + filter kategori).
+
+### System Updates
+- **Health banner** yang menyimpulkan keadaan: belum dicek, gagal, reboot diperlukan,
+  security update, pembaruan biasa, atau sudah terbaru.
+- **Update** — tiga metode dengan perintah yang terlihat: `apt-get upgrade`,
+  `apt full-upgrade`, atau pilih package sendiri (`apt install --only-upgrade`).
+  Daftar package urut nama, filter security, tombol *hold* per package, dan chip package
+  yang sedang ditahan.
+- **Cache** — penjelasan `apt clean` + `apt update`, plus pratinjau pembersihan (dry run):
+  ukuran cache, package yatim (`autoremove`), dan kernel lama vs kernel aktif.
+- **Reboot** — pilihan tunda 1/5/15 menit, checklist dampak, countdown, dan **Batalkan Reboot**
+  yang benar-benar menjalankan `shutdown -c`.
+- **Service perlu restart** — deteksi `needrestart` setelah update library, dengan aksi restart.
+- **Konfirmasi berbasis risiko** — menyentuh `linux-image*`, `systemd`, `libc6`,
+  `openssh-server`, atau `grub*` mewajibkan Anda mengetik nama host.
+- Progres tampil sebagai log streaming di panel samping (bukan modal yang memblokir),
+  dan proses tetap berjalan walau Anda pindah halaman.
+
+### Jejak pemakaian
+- Aktivitas terakhir tiap service dari `journalctl` + baseline lokal aplikasi,
+  dengan ambang **idle 15 hari**.
+- Bila process accounting aktif (`acct`/`psacct`), aplikasi juga menunjukkan package manual
+  yang binary-nya **tidak pernah tercatat dieksekusi**.
+- Disajikan sebagai *bukti*, bukan vonis — batasannya ditulis di UI.
+
+### Riwayat
+- Timeline operasi lokal: update, cache, autoremove, hold/unhold, restart service, reboot.
+- **Riwayat apt dari server** (`/var/log/apt/history.log`), termasuk update yang dijalankan
+  manual lewat SSH.
+
+### Pertama kali jalan
+- Form koneksi SSH dengan test sebelum simpan (host, port, password atau private key).
+- Kredensial disimpan lewat **SecureStorage** (Windows Credential Manager / macOS Keychain).
+- Private key diburamkan saat field tidak fokus.
+
+---
+
+## Tech stack
+
+| Lapisan | Teknologi |
+|---|---|
+| UI | .NET MAUI Hybrid — Blazor WebView + Bootstrap 5.3.3, CSS token `--sx-*` |
+| Runtime | .NET 10 |
+| SSH | [SSH.NET](https://github.com/sshnet/SSH.NET) 2026.0.0 |
+| Penyimpanan | MAUI SecureStorage + JSON lokal (log & baseline pemakaian) |
+| Packaging | Inno Setup 6 |
+
+---
+
+## Requirements
+
+- Windows 10/11 (target utama, teruji) atau macOS 14+ (target tersedia, belum diuji)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download) + workload MAUI
+  (`dotnet workload install maui-windows`)
+- VPS Linux dengan SSH aktif dan akses `root`/`sudo`
+- Fitur update/cleanup memakai `apt` → Debian/Ubuntu (RHEL/Arch belum didukung)
+
+---
+
+## Build & run
+
+```powershell
+# restore + build target Windows
+dotnet build "VPS Monitor Desktop App.csproj" -f net10.0-windows10.0.19041.0
+```
+
+Jalankan dari Visual Studio/Rider (profil `Windows Machine`) atau langsung:
+
+```powershell
+& ".\bin\Debug\net10.0-windows10.0.19041.0\win-x64\VPS Monitor Desktop App.exe"
+```
+
+### Membuat installer
+
+```powershell
+# 1. publish (framework-dependent)
+dotnet publish -f net10.0-windows10.0.19041.0 -c Release -r win-x64 `
+  --self-contained false -p:PublishSingleFile=false -p:WindowsOnly=true
+
+# 2. compile installer (butuh Inno Setup 6)
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+```
+
+Hasil: `installer-output\VPSMonitoringDesktop-Setup-1.0.0.exe`.
+
+> Catatan: installer menaruh aplikasi di `Program Files`, sehingga WebView2 dipaksa memakai
+> user data folder di `%LOCALAPPDATA%\VPSMonitoringDesktop\WebView2Data` (lihat `MauiProgram.cs`).
+> Tanpa itu, WebView2 gagal menulis cache dan jendela tampil hitam.
+
+---
+
+## Arsitektur
+
+Satu project, tiga folder logis (clean architecture ringan):
+
+```
+VPS Monitor Desktop App/
+├── Application/           # kontrak & DTO — tanpa dependency eksternal
+│   ├── DTOs/              # SystemSnapshot, UpdateSummary, UsageReport, ...
+│   ├── Interfaces/        # ISshService, IUpdateService, IUsageState, ...
+│   └── Services/          # PackageCategorizer (pure logic)
+├── Infrastructure/        # implementasi
+│   ├── Ssh/               # SshNetService, SshMonitorService, SshUpdateService, ...
+│   ├── Services/          # state singleton (snapshot, update, usage)
+│   └── Storage/           # SecureStorage, JSON log & baseline
+├── Components/            # presentasi (Blazor)
+│   ├── Layout/            # MainLayout, NavMenu
+│   ├── Pages/             # Home, Logs, Settings
+│   └── Shared/            # UpdateCard, UsageEvidence, SxIcon, Gauge, ...
+├── Platforms/             # kode platform MAUI
+├── wwwroot/               # app.css (design system), index.html, app.js
+└── MauiProgram.cs         # registrasi DI
+```
+
+Aturan dependency: `Components → Application + Infrastructure`,
+`Infrastructure → Application`, `Application → nothing`.
+
+State proses (cek snapshot, update, pemakaian) hidup di singleton service, sehingga
+operasi panjang tidak ikut ter-cancel saat berpindah halaman.
+
+---
+
+## Apa yang dijalankan di server
+
+Satu sesi SSH per aksi, lalu koneksi ditutup.
+
+| Aksi | Perintah |
+|---|---|
+| Cek sekarang | `top`, `nproc`, `free`, `df`, `uptime`, `/etc/os-release`, `dpkg-query`, `systemctl is-active`, grep config nginx/apache, `docker ps`, `ufw status`, `ss` |
+| Cek update | `apt-get update`, `apt list --upgradable`, cek `/var/run/reboot-required`, `apt-mark showhold`, `needrestart -b` |
+| Update | `apt-get upgrade -y` / `apt full-upgrade -y` / `apt install -y --only-upgrade <pkg>` |
+| Cache & cleanup | `apt clean`, `apt update`, `apt-get -s autoremove` (dry run), `apt-get autoremove --purge -y` |
+| Reboot | `shutdown -r +N` dan `shutdown -c` untuk membatalkan |
+| Jejak pemakaian | `journalctl -u <unit> -n1 -o short-unix`, `lastcomm`, `dpkg-query`, `dpkg -L` |
+
+Tidak ada perintah yang berjalan otomatis atau terjadwal.
+
+---
+
+## Keamanan
+
+- Kredensial tidak pernah ditulis ke file konfigurasi aplikasi — disimpan di OS keychain.
+- Password/private key tidak di-log.
+- Semua aksi destruktif butuh konfirmasi; sebagian butuh mengetik nama host.
+- Aplikasi tidak membuka port, tidak menjalankan server lokal, dan tidak mengirim data ke mana pun.
+
+Yang perlu Anda sadari:
+
+- Siapa pun yang bisa membuka sesi Windows/macOS Anda bisa memakai kredensial tersimpan.
+- `apt full-upgrade` dan `autoremove --purge` bisa menghapus package. Baca daftar yang ditampilkan
+  sebelum menekan konfirmasi, dan pastikan backup/snapshot provider tersedia.
+- Update kernel/systemd/openssh dapat memutus sesi SSH yang sedang berjalan.
+
+---
+
+## Batasan saat ini
+
+- Update & cleanup hanya untuk Debian/Ubuntu (`apt`). RHEL/Arch belum.
+- Satu profil server (belum multi-server).
+- Bukti pemakaian bergantung pada riwayat journal server dan, untuk package, pada `acct`/`psacct`.
+- Target macOS tersedia di `csproj` tetapi belum diuji runtime.
+
+Rencana lanjutan (detail di [`docs/redesign-system-updates.md`](docs/redesign-system-updates.md)):
+maintenance window, SSL expiry checker, multi-server profile, delta antar snapshot,
+health score, notifikasi webhook, export laporan, dukungan RHEL/Arch.
+
+---
+
+## Lisensi
+
+[MIT](./LICENSE).
+
+Proyek ini alat bantu operasional, bukan layanan monitoring 24/7. Gunakan dengan pemahaman
+penuh atas perintah yang dijalankan di server Anda.

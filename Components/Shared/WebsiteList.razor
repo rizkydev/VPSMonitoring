@@ -4,35 +4,34 @@
 
 @if (_websites.Count == 0)
 {
-    <div class="empty-state text-center text-secondary py-4">
-        <div class="display-1">🌐</div>
-        <p class="mb-0">Tidak ada website terdeteksi di server.</p>
-        <small>Pastikan nginx/apache aktif dan ada site di <code>sites-enabled</code>.</small>
+    <div class="sx-empty">
+        <SxIcon Name="globe" Size="20" />
+        <span>Tidak ada website terdeteksi di server.</span>
+        <span>Pastikan nginx/apache aktif dan ada site di <code>sites-enabled</code>.</span>
     </div>
 }
 else
 {
-    <div class="row g-2">
+    <div class="site-grid">
         @foreach (var site in _websites)
         {
-            <div class="col-12 col-md-6 col-xl-4">
-                <button type="button"
-                        class="website-card w-100 text-start"
-                        @onclick="@(() => OpenWebsite(site))"
-                        title="Klik untuk membuka di browser">
-                    <div class="d-flex align-items-center gap-2 mb-1">
-                        <span class="server-badge server-@site.ServerType">@site.ServerType</span>
-                        @if (site.HasSsl)
-                        {
-                            <span class="ssl-badge" title="SSL aktif (port 443 listening)">🔒 SSL</span>
-                        }
-                    </div>
-                    <div class="website-domain">@site.Domain</div>
-                    <div class="website-url text-secondary font-monospace small">
-                        @(site.HasSsl ? "https" : "http")://@site.Domain
-                    </div>
-                </button>
-            </div>
+            <button type="button"
+                    class="site"
+                    @onclick="@(() => OpenWebsite(site))"
+                    title="Klik untuk membuka di browser">
+                <span class="site__top">
+                    <span class="sx-pill sx-pill--xs">@site.ServerType</span>
+                    @if (site.HasSsl)
+                    {
+                        <span class="sx-pill sx-pill--ok sx-pill--xs">
+                            <SxIcon Name="shield" Size="10" /> SSL
+                        </span>
+                    }
+                    <span class="site__open"><SxIcon Name="chevron-right" Size="13" /></span>
+                </span>
+                <span class="site__domain sx-truncate" title="@site.Domain">@site.Domain</span>
+                <span class="site__url sx-mono">@(site.HasSsl ? "https" : "http")://@site.Domain</span>
+            </button>
         }
     </div>
 }

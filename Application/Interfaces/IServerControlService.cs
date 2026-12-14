@@ -9,10 +9,16 @@ namespace VPS_Monitor_Desktop_App.Application.Interfaces;
 public interface IServerControlService
 {
     /// <summary>
-    /// Reboot server. Default delay 1 menit supaya user punya waktu cancel via SSH
-    /// (<c>sudo shutdown -c</c>) kalau salah klik. SSH connection akan drop dalam ~30 detik.
+    /// Reboot server. Default delay 1 menit supaya user punya waktu cancel
+    /// (<see cref="CancelRebootAsync"/>) kalau salah klik. SSH connection akan drop dalam ~30 detik.
     /// </summary>
     Task RebootAsync(SshConnectionConfig config, int delayMinutes = 1, CancellationToken ct = default);
+
+    /// <summary>
+    /// Batalkan reboot yang masih terjadwal (<c>shutdown -c</c>). Return false kalau
+    /// perintah gagal (mis. server sudah mulai restart).
+    /// </summary>
+    Task<bool> CancelRebootAsync(SshConnectionConfig config, CancellationToken ct = default);
 
     /// <summary>
     /// Cek apakah server bisa dihubungi. Return true kalau koneksi SSH berhasil,

@@ -1,19 +1,90 @@
-﻿<header class="app-header">
+@implements IDisposable
+@inject ISnapshotCheckState SnapshotState
+@inject IUpdateState UpdateState
+
+<header class="app-header">
     <div class="app-header-inner">
-        <a class="app-brand" href="">VPS Monitor</a>
-        <nav class="app-nav">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="nav-icon" aria-hidden="true">📊</span>
-                <span>Dashboard</span>
+        <a class="app-brand" href="">
+            <span class="app-brand-mark" aria-hidden="true">◇</span>
+            <span>
+                VPS Monitor
+                <small>on-demand</small>
+            </span>
+        </a>
+
+        <nav class="app-nav" aria-label="Navigasi utama">
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All" aria-label="Dashboard">
+                <SxIcon Name="dashboard" Size="15" />
+                <span class="label">Dashboard</span>
             </NavLink>
-            <NavLink class="nav-link" href="logs">
-                <span class="nav-icon" aria-hidden="true">📋</span>
-                <span>Logs</span>
+            <NavLink class="nav-link" href="logs" aria-label="Logs">
+                <SxIcon Name="logs" Size="15" />
+                <span class="label">Logs</span>
             </NavLink>
-            <NavLink class="nav-link" href="settings">
-                <span class="nav-icon" aria-hidden="true">⚙️</span>
-                <span>Settings</span>
+            <NavLink class="nav-link" href="settings" aria-label="Settings">
+                <SxIcon Name="settings" Size="15" />
+                <span class="label">Settings</span>
             </NavLink>
         </nav>
+
+        <div class="app-header-meta">
+            @if (UpdateState.IsBusy)
+            {
+                <span class="sx-pill sx-pill--accent" role="status">
+                    <span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem" aria-hidden="true"></span>
+                    Proses update berjalan
+                </span>
+            }
+            else if (SnapshotState.IsChecking)
+            {
+                <span class="sx-pill sx-pill--info" role="status">
+                    <span class="spinner-border spinner-border-sm" style="width:.7rem;height:.7rem" aria-hidden="true"></span>
+                    Memeriksa server
+                </span>
+            }
+            else if (SnapshotState.Current is { } snapshot)
+            {
+                <span class="sx-pill @(snapshot.IsOnline ? "sx-pill--ok" : "sx-pill--danger")">
+                    <span class="sx-dot @(snapshot.IsOnline ? "sx-dot--pulse" : "")"></span>
+                    @(snapshot.IsOnline ? "Online" : "Offline")
+                </span>
+                <span class="text-secondary small d-none d-md-inline">@Ago(snapshot.CheckedAt)</span>
+            }
+            else
+            {
+                <span class="sx-pill">
+                    <span class="sx-dot sx-dot--muted"></span>
+                    Belum dicek
+                </span>
+            }
+        </div>
     </div>
 </header>
+
+@code {
+    protected override void OnInitialized()
+    {
+        SnapshotState.StateChanged += OnStateChanged;
+        UpdateState.StateChanged += OnStateChanged;
+    }
+
+    private void OnStateChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private static string Ago(DateTime utc)
+    {
+        var delta = DateTime.UtcNow - utc;
+        if (delta.TotalSeconds < 60) return "baru saja";
+        if (delta.TotalMinutes < 60) return $"{(int)delta.TotalMinutes} menit lalu";
+        if (delta.TotalHours < 24) return $"{(int)delta.TotalHours} jam lalu";
+        return $"{(int)delta.TotalDays} hari lalu";
+    }
+
+    public void Dispose()
+    {
+        SnapshotState.StateChanged -= OnStateChanged;
+        UpdateState.StateChanged -= OnStateChanged;
+    }
+}

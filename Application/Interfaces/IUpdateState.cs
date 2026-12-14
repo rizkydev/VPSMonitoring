@@ -21,8 +21,11 @@ public interface IUpdateState
     /// <summary>Status dari proses reboot (untuk banner). Null kalau gak ada reboot in-flight.</summary>
     string? RebootStatus { get; }
 
-    string RebootStatusIcon { get; }
-    string RebootStatusClass { get; }
+    /// <summary>Semantic tone untuk <see cref="RebootStatus"/>: "info", "ok", "warn", atau "danger".</summary>
+    string RebootStatusTone { get; }
+
+    /// <summary>Waktu (UTC) reboot dijadwalkan. Null kalau tidak ada reboot terjadwal.</summary>
+    DateTime? RebootScheduledFor { get; }
 
     /// <summary>True kalau proses Cek (Cek Packages) sedang jalan.</summary>
     bool IsChecking { get; }
@@ -57,9 +60,33 @@ public interface IUpdateState
     /// <summary>Install specific packages (apt install -y --only-upgrade &lt;names&gt;).</summary>
     Task<UpdateResult> InstallPackagesAsync(SshConnectionConfig config, IReadOnlyList<string> packageNames);
 
-    /// <summary>Reboot server. Auto-poll sampai online, lalu re-check summary.</summary>
-    Task RebootAsync(SshConnectionConfig config);
+    /// <summary>
+    /// Reboot server dengan delay supaya masih bisa dibatalkan. Auto-poll sampai online,
+    /// lalu re-check summary. Delay 0 = reboot langsung.
+    /// </summary>
+    Task RebootAsync(SshConnectionConfig config, int delayMinutes = 1);
 
-    /// <summary>Clear Result dan ProgressLog (dipanggil saat close modal).</summary>
+    /// <summary>
+    /// Batalkan reboot yang masih dalam masa tenggang (<c>shutdown -c</c>).
+    /// Setelah berhasil, polling yang sedang menunggu dihentikan.
+    /// </summary>
+    Task CancelRebootAsync(SshConnectionConfig config);
+
+    /// <summary>Pratinjau pembersihan terakhir (cache apt, autoremove, kernel lama).</summary>
+    CleanupPreview? Cleanup { get; }
+
+    /// <summary>Muat pratinjau pembersihan (dry run, tidak mengubah server).</summary>
+    Task LoadCleanupPreviewAsync(SshConnectionConfig config);
+
+    /// <summary>Jalankan <c>apt-get autoremove --purge -y</c>, lalu muat ulang pratinjau.</summary>
+    Task<UpdateResult> RunAutoremoveAsync(SshConnectionConfig config);
+
+    /// <summary>Tahan/lepaskan package dari update, lalu segarkan summary.</summary>
+    Task<bool> SetHoldAsync(SshConnectionConfig config, string packageName, bool hold);
+
+    /// <summary>Restart service yang masih memakai library lama, lalu segarkan summary.</summary>
+    Task RestartServicesAsync(SshConnectionConfig config, IReadOnlyList<string> units);
+
+    /// <summary>Clear Result dan ProgressLog (dipanggil saat close panel hasil).</summary>
     void ClearResult();
 }

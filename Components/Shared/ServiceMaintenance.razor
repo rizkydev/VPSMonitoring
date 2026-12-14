@@ -1,0 +1,355 @@
+@*
+    Perawatan service: nonaktifkan (reversibel) atau hapus package pemiliknya.
+    Aksi hanya dibuka untuk service yang terpasang tapi tidak aktif, dan purge hanya
+    kalau jejak pemakaian menunjukkan idle ≥ 15 hari. Semua aksi didahului pratinjau.
+*@
+@implements IDisposable
+@inject ISnapshotCheckState SnapshotState
+@inject IUsageState UsageState
+@inject IServiceRemovalState Removal
+
+<section class="sx-card mb-3">
+    <div class="sx-card-head">
+        <h2 class="sx-card-title">
+            <span class="glyph"><SxIcon Name="ban" Size="14" /></span>
+            Perawatan Service
+        </h2>
+        <div class="d-flex align-items-center gap-2">
+            @if (Candidates().Count > 0)
+            {
+                <span class="sx-pill sx-pill--warn">@Candidates().Count kandidat</span>
+            }
+            <button class="btn btn-outline-secondary btn-sm"
+                    @onclick="ScanUsageAsync"
+                    disabled="@(UsageState.IsScanning)">
+                @if (UsageState.IsScanning)
+                {
+                    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                }
+                else
+                {
+                    <SxIcon Name="clock" Size="14" />
+                }
+                <span>@(UsageState.Report is null ? "Pindai jejak" : "Pindai ulang")</span>
+            </button>
+        </div>
+    </div>
+
+    <div class="sx-card-body">
+        @if (SnapshotState.Current?.Services is not { Count: > 0 })
+        {
+            <div class="sx-empty">
+                <SxIcon Name="ban" Size="22" />
+                <span>Jalankan <strong>Cek Sekarang</strong> dulu agar daftar service diketahui.</span>
+            </div>
+        }
+        else if (Candidates().Count == 0)
+        {
+            <div class="sx-empty">
+                <SxIcon Name="check" Size="22" />
+                <span>Semua service yang terpasang sedang aktif — tidak ada yang menganggur.</span>
+            </div>
+        }
+        else
+        {
+            @if (UsageState.Report is null)
+            {
+                <div class="usage-hint mb-2">
+                    <SxIcon Name="info" Size="14" />
+                    <div>
+                        Idle service belum diketahui. Klik <strong>Pindai jejak</strong> supaya
+                        waktu terakhir aktif terbaca dari journal server.
+                    </div>
+                </div>
+            }
+
+            <div class="maint-list">
+                @foreach (var service in Candidates())
+                {
+                    <div class="maint-row">
+                        <span class="maint-row__name sx-mono sx-truncate" title="@service.Name">@service.Name</span>
+                        <span class="sx-pill sx-pill--xs @StatePill(service)">@StateLabel(service)</span>
+                        <span class="sx-pill sx-pill--xs">@IdleLabel(service.Name)</span>
+                        <button type="button"
+                                class="btn btn-outline-secondary btn-sm maint-row__action"
+                                @onclick="() => OpenAsync(service.Name)"
+                                aria-label="Tinjau @service.Name">
+                            <SxIcon Name="chevron-right" Size="14" />
+                            <span>Tinjau</span>
+                        </button>
+                    </div>
+                }
+            </div>
+
+            <p class="usage-note">
+                Nonaktifkan bersifat reversibel (<code>systemctl disable --now</code>). Hapus paket
+                memakai <code>apt-get purge</code> dan hanya tersedia untuk service yang idle
+                ≥ @Removal.IdleThresholdDays hari; config di <code>/etc</code> ikut terhapus.
+            </p>
+        }
+    </div>
+</section>
+
+@if (_modalOpen)
+{
+    <div class="upd-modal-backdrop" @onclick="Close">
+        <div class="upd-modal" @onclick:stopPropagation="true">
+            <div class="upd-modal__head">
+                <div class="upd-modal__title">
+                    <SxIcon Name="ban" Size="16" />
+                    <span class="sx-mono">@_serviceName</span>
+                </div>
+                <button type="button" class="btn btn-icon btn-outline-secondary btn-sm" @onclick="Close" aria-label="Tutup">
+                    <SxIcon Name="x" Size="14" />
+                </button>
+            </div>
+
+            <div class="upd-modal__body">
+                @if (Removal.IsPreviewing)
+                {
+                    <div class="sx-empty">
+                        <span class="spinner-border spinner-border-sm" role="status"></span>
+                        <span>Membaca detail service &amp; simulasi purge…</span>
+                    </div>
+                }
+                else if (Removal.Preview is { } preview)
+                {
+                    @if (preview.ErrorMessage is not null)
+                    {
+                        <div class="alert alert-danger small mb-0">@preview.ErrorMessage</div>
+                    }
+                    else if (preview.BlockedReason is not null)
+                    {
+                        <div class="alert alert-warning small">
+                            <strong>Terkunci:</strong> @preview.BlockedReason
+                        </div>
+                    }
+
+                    @if (preview.ErrorMessage is null)
+                    {
+                        <dl class="maint-facts">
+                            <dt>Status</dt>
+                            <dd>@preview.ActiveState · autostart @preview.EnabledState</dd>
+                            <dt>Package</dt>
+                            <dd class="sx-mono">@(preview.PackageName ?? "tidak terdeteksi")</dd>
+                            <dt>Unit file</dt>
+                            <dd class="sx-mono sx-truncate" title="@preview.UnitPath">@(preview.UnitPath.Length > 0 ? preview.UnitPath : "—")</dd>
+                            <dt>Terpasang</dt>
+                            <dd>@(preview.IsInstalled ? "ya" : "tidak — tidak ada yang perlu dihapus")</dd>
+                        </dl>
+
+                        @if (preview.AffectedPackages.Count > 0)
+                        {
+                            <div class="sx-section-title">
+                                Akan terhapus (@preview.AffectedPackages.Count package · @SizeLabel(preview.TotalSizeKb))
+                            </div>
+                            <div class="maint-chips">
+                                @foreach (var package in preview.AffectedPackages.Take(24))
+                                {
+                                    <span class="sx-pill sx-pill--xs sx-pill--danger">@package</span>
+                                }
+                                @if (preview.AffectedPackages.Count > 24)
+                                {
+                                    <span class="sx-pill sx-pill--xs">+@(preview.AffectedPackages.Count - 24) lain</span>
+                                }
+                            </div>
+                        }
+
+                        @if (preview.Warnings.Count > 0)
+                        {
+                            <ul class="maint-warnings">
+                                @foreach (var warning in preview.Warnings)
+                                {
+                                    <li>@warning</li>
+                                }
+                            </ul>
+                        }
+
+                        <div class="upd-cmd-preview sx-mono mt-2">
+                            <div>systemctl disable --now @preview.ServiceName</div>
+                            @if (preview.CanPurge)
+                            {
+                                <div>apt-get purge @preview.PackageName</div>
+                            }
+                        </div>
+
+                        @if (!_purgeAllowed)
+                        {
+                            <div class="usage-hint mt-2">
+                                <SxIcon Name="info" Size="14" />
+                                <div>Hapus paket belum diizinkan: @_purgeReason</div>
+                            </div>
+                        }
+
+                        @if (_purgeAllowed && preview.CanPurge)
+                        {
+                            <label class="form-label small mt-2 mb-1" for="maint-host">
+                                Ketik <code>@Config.Host</code> untuk mengaktifkan tombol hapus
+                            </label>
+                            <input id="maint-host"
+                                   class="form-control form-control-sm"
+                                   placeholder="@Config.Host"
+                                   @bind="_confirmHost"
+                                   @bind:event="oninput" />
+                        }
+                    }
+                }
+
+                @if (Removal.LastResult is { } result)
+                {
+                    <div class="alert @(result.Success ? "alert-success" : "alert-danger") small mt-2 mb-0">
+                        <strong>@(result.Success ? "Berhasil." : "Gagal.")</strong> @result.Message
+                        @if (!string.IsNullOrWhiteSpace(result.Output))
+                        {
+                            <pre class="maint-output sx-mono" id="maint-log">@result.Output</pre>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="upd-modal__foot">
+                <button type="button" class="btn btn-secondary btn-sm" @onclick="Close">Tutup</button>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm"
+                            @onclick="() => Removal.LoadPreviewAsync(Config, _serviceName)"
+                            disabled="@(Removal.IsPreviewing || Removal.IsWorking)">
+                        <SxIcon Name="refresh" Size="14" />
+                        <span>Muat ulang</span>
+                    </button>
+                    <button type="button" class="btn btn-warning btn-sm"
+                            @onclick="DisableAsync"
+                            disabled="@(!CanDisable)">
+                        <SxIcon Name="ban" Size="14" />
+                        <span>Nonaktifkan</span>
+                    </button>
+                    <button type="button" class="btn btn-danger btn-sm"
+                            @onclick="PurgeAsync"
+                            disabled="@(!CanPurge)">
+                        <SxIcon Name="trash" Size="14" />
+                        <span>Hapus permanen</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public SshConnectionConfig Config { get; set; } = null!;
+
+    private bool _modalOpen;
+    private string _serviceName = string.Empty;
+    private string _confirmHost = string.Empty;
+    private bool _purgeAllowed;
+    private string _purgeReason = string.Empty;
+
+    private bool CanDisable => Removal.Preview is { CanDisable: true } && !Removal.IsWorking;
+
+    private bool CanPurge =>
+        Removal.Preview is { CanPurge: true }
+        && _purgeAllowed
+        && !Removal.IsWorking
+        && string.Equals(_confirmHost.Trim(), Config.Host?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    protected override void OnInitialized()
+    {
+        Removal.StateChanged += OnStateChanged;
+        UsageState.StateChanged += OnStateChanged;
+        SnapshotState.StateChanged += OnStateChanged;
+    }
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private List<ServiceStatus> Candidates() =>
+        (SnapshotState.Current?.Services ?? Array.Empty<ServiceStatus>())
+            .Where(s => s.IsInstalled && !s.IsActive)
+            .OrderByDescending(s => IdleDays(s.Name) ?? int.MaxValue)
+            .ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    private int? IdleDays(string serviceName) =>
+        UsageState.Report?.Services
+            .FirstOrDefault(s => string.Equals(s.Name, serviceName, StringComparison.OrdinalIgnoreCase))
+            ?.IdleDays;
+
+    private string IdleLabel(string serviceName)
+    {
+        if (UsageState.Report is null) return "belum dipindai";
+        var days = IdleDays(serviceName);
+        if (days is not { } idle) return "tidak ada catatan";
+        if (idle == 0) return "aktif hari ini";
+        return idle >= Removal.IdleThresholdDays ? $"idle {idle} hari" : $"aktif {idle} hari lalu";
+    }
+
+    private static string StatePill(ServiceStatus service) => service.State switch
+    {
+        "failed" => "sx-pill--danger",
+        "inactive" => "sx-pill--warn",
+        _ => string.Empty,
+    };
+
+    private static string StateLabel(ServiceStatus service) => service.State switch
+    {
+        "failed" => "gagal",
+        "inactive" => "mati",
+        _ => service.State,
+    };
+
+    private static string SizeLabel(long sizeKb) =>
+        sizeKb >= 1024 ? $"{sizeKb / 1024.0:0.#} MB" : $"{sizeKb} KB";
+
+    private async Task OpenAsync(string serviceName)
+    {
+        _serviceName = serviceName;
+        _confirmHost = string.Empty;
+        _modalOpen = true;
+
+        (_purgeAllowed, _purgeReason) = Policy(serviceName);
+        await Removal.LoadPreviewAsync(Config, serviceName);
+    }
+
+    private (bool Allowed, string Reason) Policy(string serviceName) =>
+        Removal.IsPurgeAllowed(serviceName, out var reason) ? (true, string.Empty) : (false, reason);
+
+    private void Close()
+    {
+        _modalOpen = false;
+        _confirmHost = string.Empty;
+        Removal.Clear();
+    }
+
+    private async Task DisableAsync()
+    {
+        var result = await Removal.DisableAsync(Config, _serviceName);
+        if (result.Success) await RefreshSnapshotAsync();
+    }
+
+    private async Task PurgeAsync()
+    {
+        var result = await Removal.PurgeAsync(Config, _serviceName);
+        if (result.Success)
+        {
+            (_purgeAllowed, _purgeReason) = Policy(_serviceName);
+            await RefreshSnapshotAsync();
+        }
+    }
+
+    private async Task RefreshSnapshotAsync()
+    {
+        if (!SnapshotState.IsChecking) await SnapshotState.CheckAsync(Config);
+    }
+
+    private async Task ScanUsageAsync()
+    {
+        var units = SnapshotState.Current?.Services.Select(s => s.Name).ToList() ?? new List<string>();
+        if (units.Count == 0) return;
+        await UsageState.ScanAsync(Config, units);
+    }
+
+    public void Dispose()
+    {
+        Removal.StateChanged -= OnStateChanged;
+        UsageState.StateChanged -= OnStateChanged;
+        SnapshotState.StateChanged -= OnStateChanged;
+    }
+}

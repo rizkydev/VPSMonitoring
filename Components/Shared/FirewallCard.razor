@@ -4,37 +4,43 @@
 
 @if (_status is null)
 {
-    <div class="empty-state text-center text-secondary py-3">
-        <small>Informasi firewall tidak tersedia (membutuhkan sudo atau UFW belum terinstall).</small>
+    <div class="sx-empty">
+        <SxIcon Name="shield" Size="20" />
+        <span>Informasi firewall tidak tersedia.</span>
+        <span>Butuh sudo, atau UFW belum terinstall.</span>
     </div>
 }
 else
 {
-    <div class="firewall-status">
-        <div class="d-flex align-items-center gap-2 mb-2">
-            <span class="status-indicator @(_status.IsActive ? "active" : "inactive")"
-                  aria-hidden="true"></span>
-            <span class="fw-semibold">
-                @(_status.IsActive ? "Aktif" : "Nonaktif")
-            </span>
+    <div class="fw">
+        <div class="fw__status @(_status.IsActive ? "is-active" : "is-inactive")">
+            <span class="fw__dot" aria-hidden="true"></span>
+            <span class="fw__label">@(_status.IsActive ? "UFW aktif" : "UFW nonaktif")</span>
+            <span class="sx-pill sx-pill--xs ms-auto">@_status.OpenPorts.Count rule</span>
         </div>
 
         @if (_status.OpenPorts.Count > 0)
         {
-            <ul class="firewall-rules">
+            <ul class="fw__rules">
                 @foreach (var rule in _status.OpenPorts)
                 {
-                    <li class="firewall-rule">
-                        <span class="rule-port font-monospace">@rule.To</span>
-                        <span class="rule-action rule-@rule.Action.ToLowerInvariant()">@rule.Action</span>
-                        <span class="rule-from text-secondary">@rule.From</span>
+                    <li class="fw__rule">
+                        <span class="fw__port sx-mono">@rule.To</span>
+                        <span class="fw__action @(rule.Action.Equals("ALLOW", StringComparison.OrdinalIgnoreCase) ? "is-allow" : "is-deny")">
+                            @rule.Action
+                        </span>
+                        <span class="fw__from sx-truncate" title="@rule.From">@rule.From</span>
                     </li>
                 }
             </ul>
         }
         else if (_status.IsActive)
         {
-            <div class="text-secondary small">Tidak ada rule yang terbuka.</div>
+            <div class="fw__hint">Tidak ada port yang dibuka.</div>
+        }
+        else
+        {
+            <div class="fw__hint">Semua port mengikuti policy default sistem.</div>
         }
     </div>
 }

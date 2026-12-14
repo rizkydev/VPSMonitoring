@@ -10,6 +10,12 @@ public sealed class UpdateSummary
     public int SecurityUpdates { get; init; }
     public bool RebootRequired { get; set; }
     public IReadOnlyList<string> RebootRequiredPackages { get; init; } = Array.Empty<string>();
+
+    /// <summary>Package yang ditahan (<c>apt-mark hold</c>) — tidak ikut ter-upgrade.</summary>
+    public IReadOnlyList<string> HeldPackages { get; init; } = Array.Empty<string>();
+
+    /// <summary>Service yang masih memakai library lama dan perlu restart (<c>needrestart -b</c>).</summary>
+    public IReadOnlyList<string> PendingRestarts { get; init; } = Array.Empty<string>();
     public IReadOnlyList<PackageUpdate> Packages { get; init; } = Array.Empty<PackageUpdate>();
     public string? ErrorMessage { get; init; }
 }
@@ -32,5 +38,4 @@ public sealed class UpdateResult
     public bool RebootRequired { get; init; }
     public int PackagesUpgraded { get; init; }
     public string? ErrorMessage { get; init; }
-    public string Log { get; init; } = string.Empty;
 }

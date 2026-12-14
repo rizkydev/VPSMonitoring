@@ -15,6 +15,7 @@ public sealed class UpdateState : IUpdateState, IDisposable
     private readonly IUpdateLogService _logService;
     private readonly object _lock = new();
     private CancellationTokenSource? _cts;
+    private bool _rebootCancelled;
 
     public UpdateState(IUpdateService update, IServerControlService server, IUpdateLogService logService)
     {
@@ -27,8 +28,9 @@ public sealed class UpdateState : IUpdateState, IDisposable
     public UpdateResult? Result { get; private set; }
     public string ProgressLog { get; private set; } = string.Empty;
     public string? RebootStatus { get; private set; }
-    public string RebootStatusIcon { get; private set; } = string.Empty;
-    public string RebootStatusClass { get; private set; } = string.Empty;
+    public string RebootStatusTone { get; private set; } = "info";
+    public DateTime? RebootScheduledFor { get; private set; }
+    public CleanupPreview? Cleanup { get; private set; }
 
     public bool IsApplying { get; private set; }
     public bool IsRebooting { get; private set; }
@@ -88,7 +90,7 @@ public sealed class UpdateState : IUpdateState, IDisposable
             {
                 StartedAt = DateTime.UtcNow,
                 FinishedAt = DateTime.UtcNow,
-                Action = "check",
+                Action = "cache",
                 Success = Result.Success,
                 Summary = "Refresh apt cache (apt clean + apt update).",
                 FullLog = logBuilder.ToString(),
@@ -183,22 +185,30 @@ public sealed class UpdateState : IUpdateState, IDisposable
         }
     }
 
-    public async Task RebootAsync(SshConnectionConfig config)
+    public async Task RebootAsync(SshConnectionConfig config, int delayMinutes = 1)
     {
         if (IsBusy) return;
+
         var token = AcquireToken();
+        _rebootCancelled = false;
         IsRebooting = true;
-        SetRebootStatus("🔌 Mengirim perintah shutdown...", "🔌", "alert-info");
+        RebootScheduledFor = DateTime.UtcNow.AddMinutes(delayMinutes);
+        SetRebootStatus($"Perintah reboot dikirim. Server restart dalam {delayMinutes} menit.", "info");
+
         var startedAt = DateTime.UtcNow;
         var rebootSuccess = false;
         var rebootError = (string?)null;
 
         try
         {
-            await _server.RebootAsync(config, delayMinutes: 1);
+            await _server.RebootAsync(config, delayMinutes);
             rebootSuccess = true;
         }
-        catch (Exception ex) { rebootError = ex.Message; }
+        catch (Exception ex)
+        {
+            rebootError = ex.Message;
+            RebootScheduledFor = null;
+        }
 
         await _logService.AddAsync(new UpdateLogEntry
         {
@@ -206,16 +216,43 @@ public sealed class UpdateState : IUpdateState, IDisposable
             FinishedAt = DateTime.UtcNow,
             Action = "reboot",
             Success = rebootSuccess,
-            RebootPerformed = true,
-            Summary = rebootSuccess ? "Perintah reboot dikirim (delay 1 menit)." : $"Gagal kirim reboot: {rebootError}",
+            RebootPerformed = rebootSuccess,
+            Summary = rebootSuccess
+                ? $"Perintah reboot dikirim (delay {delayMinutes} menit)."
+                : $"Gagal kirim reboot: {rebootError}",
             ErrorMessage = rebootError,
         });
 
-        SetRebootStatus("⏳ Menunggu SSH drop (~30-60 detik)...", "⏳", "alert-info");
-        try { await Task.Delay(TimeSpan.FromSeconds(30), token); } catch { }
+        if (!rebootSuccess)
+        {
+            IsRebooting = false;
+            SetRebootStatus($"Gagal mengirim perintah reboot: {rebootError}", "danger");
+            RaiseStateChanged();
+            return;
+        }
 
-        // Poll server
+        SetRebootStatus($"Menunggu server restart (jeda {delayMinutes} menit)…", "info");
+
+        // Tunggu masa tenggang + waktu boot, tetap bisa dibatalkan lewat CancelRebootAsync.
+        try
+        {
+            await Task.Delay(TimeSpan.FromMinutes(delayMinutes) + TimeSpan.FromSeconds(20), token);
+        }
+        catch (OperationCanceledException)
+        {
+            IsRebooting = false;
+            if (!_rebootCancelled)
+            {
+                RebootScheduledFor = null;
+                SetRebootStatus("Proses reboot dihentikan.", "warn");
+            }
+            RaiseStateChanged();
+            return;
+        }
+
+        RebootScheduledFor = null;
         var pollingResult = await PollServerOnline(config);
+
         await _logService.AddAsync(new UpdateLogEntry
         {
             StartedAt = DateTime.UtcNow.AddMinutes(-1),
@@ -228,7 +265,7 @@ public sealed class UpdateState : IUpdateState, IDisposable
         });
 
         // Reboot selesai → bersihkan state yang trigger "Reboot diperlukan" warning
-        // dan modal progress dari Apply step. Server baru saja reboot, jadi flag
+        // dan panel hasil dari Apply step. Server baru saja reboot, jadi flag
         // reboot-required dari summary sebelumnya sudah tidak relevan.
         if (pollingResult.online)
         {
@@ -238,20 +275,59 @@ public sealed class UpdateState : IUpdateState, IDisposable
             {
                 Summary.RebootRequired = false;
             }
-            SetRebootStatus("✅ Reboot selesai. Server siap digunakan.", "✅", "alert-success");
+            SetRebootStatus("Reboot selesai. Server siap digunakan.", "ok");
+            RaiseStateChanged();
         }
+    }
+
+    public async Task CancelRebootAsync(SshConnectionConfig config)
+    {
+        if (RebootScheduledFor is null) return;
+
+        var success = await _server.CancelRebootAsync(config);
+
+        await _logService.AddAsync(new UpdateLogEntry
+        {
+            StartedAt = DateTime.UtcNow,
+            FinishedAt = DateTime.UtcNow,
+            Action = "cancel-reboot",
+            Success = success,
+            Summary = success
+                ? "Perintah reboot dibatalkan (shutdown -c)."
+                : "Gagal membatalkan reboot — server mungkin sudah mulai restart.",
+            ErrorMessage = success ? null : "shutdown -c ditolak atau koneksi gagal.",
+        });
+
+        if (success)
+        {
+            _rebootCancelled = true;
+            RebootScheduledFor = null;
+            lock (_lock) { _cts?.Cancel(); }
+            IsRebooting = false;
+            SetRebootStatus("Reboot dibatalkan. Server tetap berjalan.", "ok");
+        }
+        else
+        {
+            SetRebootStatus("Gagal membatalkan reboot. Cek status server secara manual.", "danger");
+        }
+        RaiseStateChanged();
     }
 
     private async Task<(bool online, bool stillRebootRequired, string? error)> PollServerOnline(SshConnectionConfig config)
     {
         IsRebootPolling = true;
-        SetRebootStatus("🔍 Polling apakah server sudah online kembali...", "🔍", "alert-info");
-        var maxAttempts = 60;
-        for (int i = 0; i < maxAttempts; i++)
+        SetRebootStatus("Menunggu server online kembali…", "info");
+        var startedAt = DateTime.UtcNow;
+        // Deadline nyata 5 menit — bukan jumlah percobaan, karena tiap ping bisa
+        // memakan waktu sampai timeout koneksi.
+        var deadline = startedAt.AddMinutes(5);
+        var attempt = 0;
+        while (DateTime.UtcNow < deadline)
         {
+            attempt++;
             if (await _server.PingAsync(config))
             {
-                SetRebootStatus("✅ Server kembali online! Auto-refresh data...", "✅", "alert-success");
+                SetRebootStatus("Server kembali online. Menyegarkan data…", "ok");
                 IsRebootPolling = false;
                 IsRebooting = false;
                 try { Summary = await _update.GetAvailableUpdatesAsync(config); }
@@ -259,14 +335,99 @@ public sealed class UpdateState : IUpdateState, IDisposable
                 RaiseStateChanged();
                 return (true, Summary?.RebootRequired ?? false, null);
             }
-            SetRebootStatus($"🔍 Menunggu server online... (percobaan {i + 1}/{maxAttempts}, ~{(i + 1) * 5}s)", "🔍", "alert-info");
+            var elapsed = (int)(DateTime.UtcNow - startedAt).TotalSeconds;
+            SetRebootStatus($"Menunggu server online… (percobaan {attempt}, {elapsed}s)", "info");
             try { await Task.Delay(TimeSpan.FromSeconds(5)); } catch { }
         }
         var errMsg = "Server masih offline setelah 5 menit. Cek manual via console provider VPS Anda.";
-        SetRebootStatus($"❌ {errMsg}", "❌", "alert-danger");
+        SetRebootStatus(errMsg, "danger");
         IsRebootPolling = false;
         IsRebooting = false;
         return (false, false, errMsg);
+    }
+
+    public async Task LoadCleanupPreviewAsync(SshConnectionConfig config)
+    {
+        if (IsBusy) return;
+        var token = AcquireToken();
+        IsApplying = true;
+        RaiseStateChanged();
+        try
+        {
+            Cleanup = await _update.GetCleanupPreviewAsync(config, token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            Cleanup = new CleanupPreview { ErrorMessage = ex.Message };
+        }
+        finally
+        {
+            IsApplying = false;
+            RaiseStateChanged();
+        }
+    }
+
+    public async Task<UpdateResult> RunAutoremoveAsync(SshConnectionConfig config)
+    {
+        var result = await RunApplyAsync(
+            config,
+            (cfg, prog) => _update.RunAutoremoveAsync(cfg, prog),
+            "cleanup",
+            r => $"Autoremove selesai. {r.PackagesUpgraded} package dihapus.");
+
+        // Pratinjau lama sudah tidak relevan setelah pembersihan.
+        try { Cleanup = await _update.GetCleanupPreviewAsync(config); } catch { }
+        RaiseStateChanged();
+        return result;
+    }
+
+    public async Task<bool> SetHoldAsync(SshConnectionConfig config, string packageName, bool hold)
+    {
+        if (IsBusy) return false;
+        var token = AcquireToken();
+        IsApplying = true;
+        RaiseStateChanged();
+        var success = false;
+        try
+        {
+            success = await _update.SetHoldAsync(config, packageName, hold, token);
+            await _logService.AddAsync(new UpdateLogEntry
+            {
+                StartedAt = DateTime.UtcNow,
+                FinishedAt = DateTime.UtcNow,
+                Action = hold ? "hold" : "unhold",
+                Success = success,
+                Summary = $"{(hold ? "Menahan" : "Melepas hold")} package {packageName}.",
+                ErrorMessage = success ? null : "apt-mark menolak perintah.",
+            });
+            if (success)
+            {
+                Summary = await _update.GetAvailableUpdatesAsync(config, token);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            ProgressLog += "❌ Gagal hold/unhold: " + ex.Message + "\n";
+        }
+        finally
+        {
+            IsApplying = false;
+            RaiseStateChanged();
+        }
+        return success;
+    }
+
+    public async Task RestartServicesAsync(SshConnectionConfig config, IReadOnlyList<string> units)
+    {
+        if (units.Count == 0) return;
+        await RunApplyAsync(
+            config,
+            (cfg, prog) => _update.RestartServicesAsync(cfg, units, prog),
+            "restart-service",
+            _ => $"Service di-restart: {string.Join(", ", units)}.");
+        RaiseStateChanged();
     }
 
     public void ClearResult()
@@ -287,11 +448,10 @@ public sealed class UpdateState : IUpdateState, IDisposable
         }
     }
 
-    private void SetRebootStatus(string message, string icon, string cssClass)
+    private void SetRebootStatus(string message, string tone)
     {
         RebootStatus = message;
-        RebootStatusIcon = icon;
-        RebootStatusClass = cssClass;
+        RebootStatusTone = tone;
         RaiseStateChanged();
     }
 
